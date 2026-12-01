@@ -282,6 +282,23 @@ function lerIdEtapaServer(texto) {
   return { numero: Number(m[1]), sufixo: (m[2] || '').toUpperCase(), ano: Number(m[3]) };
 }
 
+// Desfaz uma cópia que parou no meio: apaga as tarefas e as etapas já criadas
+// no caso novo e o próprio caso. O original não é tocado.
+async function desfazerCopia(supabaseUrl, headers, novoCasoId) {
+  const apagar = (caminho) => fetch(`${supabaseUrl}/rest/v1/${caminho}`, { method: 'DELETE', headers }).catch(() => null);
+  const etapasNovas = await supabaseGet(supabaseUrl, headers, `etapas?caso_id=eq.${encodeURIComponent(novoCasoId)}&select=id`);
+  const ids = Array.isArray(etapasNovas.dados) ? etapasNovas.dados.map((e) => e.id).filter((id) => id !== null && id !== undefined) : [];
+  if (ids.length) await apagar(`tarefas?etapa_id=in.(${ids.join(',')})`);
+  await apagar(`etapas?caso_id=eq.${encodeURIComponent(novoCasoId)}`);
+  await apagar(`casos?id=eq.${encodeURIComponent(novoCasoId)}`);
+}
+
+// Texto que a tela mostra quando a cópia é desfeita, com o motivo do banco.
+function mensagemCopiaDesfeita(oQue, detalhe) {
+  const motivo = detalhe && (detalhe.message || detalhe.hint || detalhe.details);
+  return `Não foi possível copiar ${oQue}. A cópia foi desfeita e nenhum caso novo foi criado.${motivo ? ` Motivo: ${motivo}` : ''}`;
+}
+
 // Duplica um caso: cria uma cópia do caso (com um novo numero_caso, para não
 // se fundir com o original no fluxograma), de todas as suas etapas e de todas
 // as tarefas dessas etapas. As referências internas de ramificação
@@ -379,7 +396,12 @@ async function duplicarCaso(corpo, res) {
     // Primeiro as etapas sem letra, para a complementar herdar o número novo
     // da sua origem mesmo que venha antes dela na ordem do caso.
     etapas.filter((e) => { const p = lerIdEtapaServer(e.id_etapa); return p && !p.sufixo; }).forEach((e) => { e._idNovo = novoIdEtapa(e.nome_etapa, e.id_etapa); });
-    const payloadEtapas = etapas.map((e) => ({
+    // No envio em lote o Supabase exige as MESMAS chaves em todas as linhas.
+    // Por isso sancao_detalhe vai em todas as etapas (null nas que não têm) ou
+    // em nenhuma: mandar só em algumas fazia a cópia das etapas falhar e o
+    // caso novo ficar vazio.
+    const temDetalhe = etapas.some((e) => e.sancao_detalhe);
+    const montarEtapas = (comDetalhe) => etapas.map((e) => ({
       caso_id: novoCaso.id,
       nome_etapa: e.nome_etapa,
       ordem: e.ordem,
@@ -389,7 +411,7 @@ async function duplicarCaso(corpo, res) {
       prazo: e.prazo,
       observacao: e.observacao,
       sancao: e.sancao,
-      ...(e.sancao_detalhe ? { sancao_detalhe: e.sancao_detalhe } : {}),
+      ...(comDetalhe ? { sancao_detalhe: e.sancao_detalhe || null } : {}),
       turma: e.turma,
       responsavel: e.responsavel,
       // Cópia nasce limpa: sem os anexos do original e com todas as etapas
@@ -399,9 +421,14 @@ async function duplicarCaso(corpo, res) {
       ramo_origem_id: null,
       status_etapa: 'Aguardando etapa anterior',
     }));
-    const novasEtapasRes = await supabaseInsert(supabaseUrl, headersRep, 'etapas', payloadEtapas);
+    let novasEtapasRes = await supabaseInsert(supabaseUrl, headersRep, 'etapas', montarEtapas(temDetalhe));
+    // Banco ainda sem a coluna sancao_detalhe: copia sem o detalhe por categoria.
+    if (!novasEtapasRes.ok && temDetalhe) novasEtapasRes = await supabaseInsert(supabaseUrl, headersRep, 'etapas', montarEtapas(false));
     if (!novasEtapasRes.ok || !Array.isArray(novasEtapasRes.dados)) {
-      return responder(res, novasEtapasRes.status || 500, { erro: 'Erro ao duplicar as etapas.', detalhe: novasEtapasRes.dados });
+      // Sem as etapas a cópia não serve: desfaz o caso novo em vez de deixar
+      // um caso vazio para trás.
+      await desfazerCopia(supabaseUrl, headers, novoCaso.id);
+      return responder(res, novasEtapasRes.status || 500, { erro: 'Erro ao duplicar as etapas.', detalhe: mensagemCopiaDesfeita('as etapas', novasEtapasRes.dados) });
     }
     const novasEtapas = novasEtapasRes.dados;
     // PostgREST devolve a representação na mesma ordem em que foi inserida.
@@ -442,7 +469,8 @@ async function duplicarCaso(corpo, res) {
       if (payloadTarefas.length > 0) {
         const novasTarefasRes = await supabaseInsert(supabaseUrl, headersRep, 'tarefas', payloadTarefas);
         if (!novasTarefasRes.ok) {
-          return responder(res, novasTarefasRes.status || 500, { erro: 'Erro ao duplicar as tarefas.', detalhe: novasTarefasRes.dados });
+          await desfazerCopia(supabaseUrl, headers, novoCaso.id);
+          return responder(res, novasTarefasRes.status || 500, { erro: 'Erro ao duplicar as tarefas.', detalhe: mensagemCopiaDesfeita('as tarefas', novasTarefasRes.dados) });
         }
         totalTarefas = Array.isArray(novasTarefasRes.dados) ? novasTarefasRes.dados.length : payloadTarefas.length;
       }
