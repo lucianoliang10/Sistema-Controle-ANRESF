@@ -36,3 +36,25 @@ test('duplicar: etapas sem doc e aguardando etapa anterior; tarefas sem anexo', 
   assert.equal(inseridos.tarefas[0].anexo_url, null);
   assert.equal(inseridos.tarefas[0].anexo_nome, null);
 });
+
+// O resumo escrito (casos.resumo) é do caso original: a cópia nasce sem ele.
+test('duplicar: o resumo do caso original não vai para a cópia', async () => {
+  const inseridos = {};
+  global.fetch = async (url, opcoes = {}) => {
+    const u = String(url); const corpo = opcoes.body ? JSON.parse(opcoes.body) : null;
+    const r = (status, dados) => ({ ok: status < 400, status, json: async () => dados });
+    if (u.includes('/auth/v1/user')) return r(200, { id: 'u1' });
+    if (opcoes.method === 'POST' && u.endsWith('/rest/v1/casos')) { inseridos.caso = corpo; return r(201, [{ id: 900, ...corpo }]); }
+    if (u.includes('casos?id=eq.5')) return r(200, [{ id: 5, numero_caso: 5, origem: 'Solvência', clube: 'Remo', periodo: '2026', serie: 'A', status_caso: 'Julgado', observacao: 'obs', resumo: { trata: 'Atraso de salários', pontos: 'Três meses', decisao: 'Multa', atencao: 'Reincidente', atualizado_por: 'Ana' } }]);
+    if (u.includes('casos?select=numero_caso')) return r(200, [{ numero_caso: 90 }]);
+    if (u.includes('etapas?caso_id=eq.5')) return r(200, []);
+    if (u.includes('etapas?select=nome_etapa,id_etapa')) return r(200, []);
+    return r(404, null);
+  };
+  const res = { statusCode: 0, corpo: '', setHeader() {}, end(t) { this.corpo = t; } };
+  await handler({ method: 'POST', body: { acao: 'duplicar', id: 5 }, headers: { authorization: 'Bearer t' } }, res);
+  assert.equal(res.statusCode, 201, res.corpo);
+  assert.equal('resumo' in inseridos.caso, false, 'a cópia não leva o resumo');
+  assert.doesNotMatch(JSON.stringify(inseridos.caso), /Atraso de salários|Reincidente/);
+  assert.equal(inseridos.caso.numero_caso, 91);
+});
