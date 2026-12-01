@@ -300,10 +300,15 @@ function mensagemCopiaDesfeita(oQue, detalhe) {
 }
 
 // Duplica um caso: cria uma cópia do caso (com um novo numero_caso, para não
-// se fundir com o original no fluxograma), de todas as suas etapas e de todas
-// as tarefas dessas etapas. As referências internas de ramificação
-// (ramo_origem_id) são remapeadas para as novas etapas. Os IDs das etapas são
-// RENUMERADOS para o próximo ID vago de cada tipo (duplicação inteligente).
+// se fundir com o original no fluxograma) e de todas as suas etapas. As
+// referências internas de ramificação (ramo_origem_id) são remapeadas para as
+// novas etapas. Os IDs das etapas são RENUMERADOS para o próximo ID vago de
+// cada tipo (duplicação inteligente).
+//
+// A cópia serve de molde para um caso novo, então nasce limpa. NÃO vão para
+// ela: as sanções, as datas (início do prazo, prazo final e data de envio),
+// as tarefas, os anexos, a arrecadação e o resumo escrito do caso. Todas as
+// etapas nascem "Aguardando etapa anterior".
 async function duplicarCaso(corpo, res) {
   if (!ehNumero(corpo.id)) {
     return responder(res, 400, { erro: 'id do caso é obrigatório e deve ser número.' });
@@ -389,41 +394,33 @@ async function duplicarCaso(corpo, res) {
 
   const mapaEtapas = {}; // id antigo -> id novo
   let totalEtapas = 0;
-  let totalTarefas = 0;
 
   if (etapas.length > 0) {
     // Insere as etapas sem ramo_origem_id (para não apontar para ids antigos).
     // Primeiro as etapas sem letra, para a complementar herdar o número novo
     // da sua origem mesmo que venha antes dela na ordem do caso.
     etapas.filter((e) => { const p = lerIdEtapaServer(e.id_etapa); return p && !p.sufixo; }).forEach((e) => { e._idNovo = novoIdEtapa(e.nome_etapa, e.id_etapa); });
-    // No envio em lote o Supabase exige as MESMAS chaves em todas as linhas.
-    // Por isso sancao_detalhe vai em todas as etapas (null nas que não têm) ou
-    // em nenhuma: mandar só em algumas fazia a cópia das etapas falhar e o
-    // caso novo ficar vazio.
-    const temDetalhe = etapas.some((e) => e.sancao_detalhe);
-    const montarEtapas = (comDetalhe) => etapas.map((e) => ({
+    // No envio em lote o Supabase exige as MESMAS chaves em todas as linhas:
+    // todas as etapas levam exatamente estas colunas.
+    const payloadEtapas = etapas.map((e) => ({
       caso_id: novoCaso.id,
       nome_etapa: e.nome_etapa,
       ordem: e.ordem,
       objeto: e.objeto,
       id_etapa: e._idNovo !== undefined ? e._idNovo : novoIdEtapa(e.nome_etapa, e.id_etapa),
-      data_etapa: e.data_etapa,
-      prazo: e.prazo,
       observacao: e.observacao,
-      sancao: e.sancao,
-      ...(comDetalhe ? { sancao_detalhe: e.sancao_detalhe || null } : {}),
       turma: e.turma,
       responsavel: e.responsavel,
-      // Cópia nasce limpa: sem os anexos do original e com todas as etapas
-      // "Aguardando etapa anterior", para o fluxo ser refeito do zero.
-      doc: null,
       ramo: e.ramo,
       ramo_origem_id: null,
+      // Cópia limpa: sem datas, sem sanção, sem anexo, e com o fluxo a refazer.
+      data_etapa: null,
+      prazo: null,
+      sancao: null,
+      doc: null,
       status_etapa: 'Aguardando etapa anterior',
     }));
-    let novasEtapasRes = await supabaseInsert(supabaseUrl, headersRep, 'etapas', montarEtapas(temDetalhe));
-    // Banco ainda sem a coluna sancao_detalhe: copia sem o detalhe por categoria.
-    if (!novasEtapasRes.ok && temDetalhe) novasEtapasRes = await supabaseInsert(supabaseUrl, headersRep, 'etapas', montarEtapas(false));
+    const novasEtapasRes = await supabaseInsert(supabaseUrl, headersRep, 'etapas', payloadEtapas);
     if (!novasEtapasRes.ok || !Array.isArray(novasEtapasRes.dados)) {
       // Sem as etapas a cópia não serve: desfaz o caso novo em vez de deixar
       // um caso vazio para trás.
@@ -448,33 +445,7 @@ async function duplicarCaso(corpo, res) {
       }
     }
 
-    // 5) Tarefas de todas as etapas originais
-    const idsAntigos = etapas.map((e) => e.id).join(',');
-    const tarefasRes = await supabaseGet(supabaseUrl, headers, `tarefas?etapa_id=in.(${idsAntigos})&select=*`);
-    const tarefas = Array.isArray(tarefasRes.dados) ? tarefasRes.dados : [];
-    if (tarefas.length > 0) {
-      const payloadTarefas = tarefas
-        .filter((t) => mapaEtapas[t.etapa_id])
-        .map((t) => ({
-          etapa_id: mapaEtapas[t.etapa_id],
-          data_inicial: t.data_inicial,
-          data_final: t.data_final,
-          observacao: t.observacao,
-          responsavel: t.responsavel,
-          anexo_url: null,
-          anexo_nome: null,
-          conclusao: t.conclusao,
-          status_tarefa: t.status_tarefa,
-        }));
-      if (payloadTarefas.length > 0) {
-        const novasTarefasRes = await supabaseInsert(supabaseUrl, headersRep, 'tarefas', payloadTarefas);
-        if (!novasTarefasRes.ok) {
-          await desfazerCopia(supabaseUrl, headers, novoCaso.id);
-          return responder(res, novasTarefasRes.status || 500, { erro: 'Erro ao duplicar as tarefas.', detalhe: mensagemCopiaDesfeita('as tarefas', novasTarefasRes.dados) });
-        }
-        totalTarefas = Array.isArray(novasTarefasRes.dados) ? novasTarefasRes.dados.length : payloadTarefas.length;
-      }
-    }
+    // As tarefas do original não são copiadas: o caso novo começa sem tarefas.
   }
 
   return responder(res, 201, {
@@ -482,7 +453,6 @@ async function duplicarCaso(corpo, res) {
     caso: novoCaso,
     numero_caso: novoNumero,
     etapas: totalEtapas,
-    tarefas: totalTarefas,
   });
 }
 

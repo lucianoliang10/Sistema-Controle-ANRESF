@@ -1621,7 +1621,7 @@ async function duplicarCasoSelecionado() {
   }
 
   const numeroOriginal = registro.numero_caso || registro.casoRaiz || '';
-  if (!window.confirm(`Duplicar o caso ${numeroOriginal} (${registro.clube || ''})?\n\nSerá criado um novo caso com todas as etapas e tarefas copiadas.`)) return;
+  if (!window.confirm(`Duplicar o caso ${numeroOriginal} (${registro.clube || ''})?\n\nSerá criado um novo caso com as mesmas etapas, para começar do zero: sem sanções, sem datas, sem tarefas e sem anexos.`)) return;
 
   const botao = document.querySelector('#flux-duplicate-case');
   const textoOriginal = botao ? botao.textContent : '';
@@ -1637,7 +1637,7 @@ async function duplicarCasoSelecionado() {
 
     await carregarCasosParaSelectEtapa();
     await recarregarFluxograma(dados?.numero_caso);
-    mostrarMensagemFluxograma('sucesso', `Caso duplicado como nº ${dados?.numero_caso} · ${plural(dados?.etapas || 0, 'etapa', 'etapas')} e ${plural(dados?.tarefas || 0, 'tarefa', 'tarefas')} copiadas.`);
+    mostrarMensagemFluxograma('sucesso', `Caso duplicado como nº ${dados?.numero_caso}, com ${plural(dados?.etapas || 0, 'etapa copiada', 'etapas copiadas')}. Sanções, datas e tarefas não foram copiadas.`);
   } catch (erro) {
     console.error('Erro ao duplicar caso:', erro);
     mostrarMensagemFluxograma('erro', erro.message || 'Erro ao duplicar o caso.');
