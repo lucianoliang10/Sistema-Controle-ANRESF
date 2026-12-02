@@ -51,6 +51,8 @@ test('ordenar por texto: caso pelo número, e empate cai na urgência', () => {
   assert.deepEqual(numeros(c.inicioOrdenar(lista, 'caso', true)), [30, 21, 12, 7, 4]);
   assert.deepEqual(numeros(c.inicioOrdenar(lista, 'origem')), [4, 7, 12, 21, 30], 'Denúncia, DF e as três de Solvência por urgência');
   assert.deepEqual(numeros(c.inicioOrdenar(lista, 'etapa')), [4, 12, 21, 30, 7]);
+  assert.deepEqual(numeros(c.inicioOrdenar(lista, 'partes')), [7, 12, 21, 30, 4], 'Clube 7, 12, 21, 30 e depois Cuiabá x Vitória');
+  assert.deepEqual(numeros(c.inicioOrdenar(lista, 'serie')), [4, 12, 30, 7, 21], 'série A por urgência; sem série no fim');
   assert.deepEqual(numeros(c.inicioOrdenar(lista, 'responsavel')), [12, 21, 30, 7, 4], 'Ana (por urgência), Bia, Luciano');
 });
 
@@ -59,8 +61,10 @@ test('linha da tabela: as colunas pedidas e o que abre o caso', () => {
   assert.match(html, /<tr class="inicio-linha overdue" data-etapa-id="e4" data-numero="4" tabindex="0"/);
   assert.match(html, /<span class="inicio-card-dias overdue">3d em atraso<\/span>/, 'quantos dias faltam');
   assert.match(html, /<td class="inicio-col-prazo">10\/12\/2026<\/td>/, 'data do prazo');
-  assert.match(html, /<b>Caso 4<\/b><span>Cuiabá x Vitória<\/span>/);
-  assert.match(html, /<td class="inicio-col-origem">Denúncia<span>Série A<\/span><\/td>/, 'tipo do caso');
+  assert.match(html, /<td class="inicio-col-caso"><b>Caso 4<\/b><\/td>/);
+  assert.match(html, /<td class="inicio-col-partes">Cuiabá x Vitória<\/td>/, 'as partes, em coluna própria');
+  assert.match(html, /<td class="inicio-col-origem">Denúncia<\/td>/, 'tipo do caso');
+  assert.match(html, /<td class="inicio-col-serie">A<\/td>/, 'série, em coluna própria');
   assert.match(html, /<td class="inicio-col-etapa"><span class="inicio-etapa-nome">Acompanhamento<\/span><span class="inicio-tag is-tarefa">Tarefa<\/span>/, 'o que é: a etapa');
   assert.match(html, /<p title="Fazer 4">Fazer 4<\/p>/, 'o que fazer');
   assert.doesNotMatch(html, /inicio-col-resp/, 'analista não vê a coluna de responsável');
@@ -68,14 +72,14 @@ test('linha da tabela: as colunas pedidas e o que abre o caso', () => {
   // sem descrição e sem série
   assert.match(c.inicioLinhaHtml(lista[2], false), /Sem descrição/);
   assert.match(c.inicioLinhaHtml(lista[2], false), /inicio-tag is-etapa">Etapa/);
-  assert.doesNotMatch(c.inicioLinhaHtml(lista[4], false), /Série/);
+  assert.match(c.inicioLinhaHtml(lista[4], false), /<td class="inicio-col-serie"><span class="inicio-sem">—<\/span><\/td>/, 'sem série, um traço');
   assert.match(c.inicioLinhaHtml(lista[3], false), /inicio-card-dias no-date">Sem prazo/);
 });
 
 test('tabela na ordem padrão: um bloco por grupo de urgência, do mais urgente ao sem prazo', () => {
   const html = c.inicioTabelaHtml(lista, false, { coluna: '', desc: false });
-  assert.deepEqual(Array.from(html.matchAll(/<th scope="col" class="inicio-col-(\w+)"/g), (m) => m[1]), ['dias', 'prazo', 'caso', 'origem', 'etapa', 'acao']);
-  assert.deepEqual(Array.from(html.matchAll(/inicio-tb-grupo (\S+)"><th colspan="6"[^>]*><b>([^<]+)<\/b> <span class="inicio-grupo-cont">(\d+)/g), (m) => `${m[2]}:${m[3]}`), ['Vencidas:1', 'Vencem hoje:1', 'À vencer:2', 'Sem prazo:1']);
+  assert.deepEqual(Array.from(html.matchAll(/<th scope="col" class="inicio-col-(\w+)"/g), (m) => m[1]), ['dias', 'prazo', 'caso', 'partes', 'origem', 'serie', 'etapa', 'acao']);
+  assert.deepEqual(Array.from(html.matchAll(/inicio-tb-grupo (\S+)"><th colspan="8"[^>]*><b>([^<]+)<\/b> <span class="inicio-grupo-cont">(\d+)/g), (m) => `${m[2]}:${m[3]}`), ['Vencidas:1', 'Vencem hoje:1', 'À vencer:2', 'Sem prazo:1']);
   assert.deepEqual(Array.from(html.matchAll(/data-numero="(\d+)"/g), (m) => Number(m[1])), [4, 12, 21, 30, 7]);
   assert.doesNotMatch(html, /aria-sort/);
 });

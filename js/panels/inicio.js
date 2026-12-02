@@ -202,13 +202,15 @@ const INICIO_COLUNAS = [
   { id: 'dias', rotulo: 'Faltam', dica: 'Quantos dias faltam para o prazo final' },
   { id: 'prazo', rotulo: 'Prazo', dica: 'Data do prazo final' },
   { id: 'caso', rotulo: 'Caso' },
+  { id: 'partes', rotulo: 'Partes', dica: 'O clube; nas denúncias, denunciante x clube' },
   { id: 'origem', rotulo: 'Tipo do caso' },
+  { id: 'serie', rotulo: 'Série' },
   { id: 'etapa', rotulo: 'Etapa', dica: 'Em que etapa do caso está a pendência' },
   { id: 'acao', rotulo: 'O que fazer', dica: 'A observação da tarefa ou o objeto da etapa' },
   { id: 'responsavel', rotulo: 'Responsável', soGestor: true },
 ];
 
-// Nome do caso sem o número e sem a origem: "SAF Botafogo", "Cuiabá x Vitória".
+// As partes do caso, sem o número e sem a origem: "SAF Botafogo", "Cuiabá x Vitória".
 function inicioNomeCaso(p) {
   const partes = String(p.casoLabel || '').split(' · ');
   return partes.length > 1 ? partes[1] : (p.clube || '');
@@ -218,7 +220,7 @@ function inicioNomeCaso(p) {
 // de prazo; empate cai na urgência.
 function inicioOrdenar(lista, coluna, desc = false) {
   const dias = (p) => (Number.isFinite(p.dias) ? p.dias : null);
-  const texto = { caso: (p) => String(p.numero || ''), origem: (p) => String(p.origem || ''), etapa: (p) => String(p.etapaNome || ''), acao: (p) => String(p.detalhe || p.etapaNome || ''), responsavel: (p) => String(p.responsavel || '') }[coluna];
+  const texto = { caso: (p) => String(p.numero || ''), partes: (p) => inicioNomeCaso(p), origem: (p) => String(p.origem || ''), serie: (p) => (p.serie && p.serie !== '—' ? String(p.serie) : 'ZZZ'), etapa: (p) => String(p.etapaNome || ''), acao: (p) => String(p.detalhe || p.etapaNome || ''), responsavel: (p) => String(p.responsavel || '') }[coluna];
   const porUrgencia = (a, b) => {
     const da = dias(a); const db = dias(b);
     if (da === null || db === null) return (da === null) - (db === null);
@@ -241,8 +243,10 @@ function inicioLinhaHtml(p, gestor) {
     <tr class="inicio-linha ${p.grupo}" data-etapa-id="${esc(p.etapaId)}" data-numero="${esc(p.numero)}" tabindex="0" title="Abrir no fluxograma">
       <td class="inicio-col-dias"><span class="inicio-card-dias ${p.grupo}">${esc(inicioDiasLabel(p.dias))}</span></td>
       <td class="inicio-col-prazo">${esc(p.prazoBr)}</td>
-      <td class="inicio-col-caso"><b>Caso ${esc(p.numero)}</b><span>${esc(inicioNomeCaso(p))}</span></td>
-      <td class="inicio-col-origem">${esc(p.origem)}${p.serie && p.serie !== '—' ? `<span>Série ${esc(p.serie)}</span>` : ''}</td>
+      <td class="inicio-col-caso"><b>Caso ${esc(p.numero)}</b></td>
+      <td class="inicio-col-partes">${esc(inicioNomeCaso(p))}</td>
+      <td class="inicio-col-origem">${esc(p.origem)}</td>
+      <td class="inicio-col-serie">${p.serie && p.serie !== '—' ? esc(p.serie) : '<span class="inicio-sem">—</span>'}</td>
       <td class="inicio-col-etapa"><span class="inicio-etapa-nome">${esc(p.etapaNome)}</span><span class="inicio-tag ${p.tipo === 'Etapa' ? 'is-etapa' : 'is-tarefa'}">${esc(p.tipo)}</span></td>
       <td class="inicio-col-acao">${acao ? `<p title="${esc(acao)}">${esc(acao)}</p>` : '<span class="inicio-sem">Sem descrição</span>'}</td>
       ${gestor ? `<td class="inicio-col-resp">${esc(p.responsavel)}</td>` : ''}
