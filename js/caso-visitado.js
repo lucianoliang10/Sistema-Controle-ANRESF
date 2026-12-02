@@ -24,7 +24,8 @@ const VISITADO_ALVOS = [
   { base: '', atributo: 'data-macro-caso' },    // Processos
   { base: '', atributo: 'data-arc-caso' },      // Arrecadação
   { base: '', atributo: 'data-lst-caso' },      // Sanções padrão
-  { base: '.inicio-card', atributo: 'data-numero' }, // Início
+  { base: '.inicio-card', atributo: 'data-numero' },  // Início, visão em cartões
+  { base: '.inicio-linha', atributo: 'data-numero' }, // Início, visão em colunas
 ];
 const visitadoPorPainel = new Map(); // id do painel -> { base, atributo, valor, pos }
 

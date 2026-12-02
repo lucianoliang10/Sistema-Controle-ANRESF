@@ -131,3 +131,45 @@
   #inicio .inicio-grid{grid-template-columns:1fr}
   #inicio .inicio-title{font-size:30px}
 }
+
+/* Visão em colunas (tabela de pendências) */
+#inicio .inicio-barra-vista{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+#inicio .inicio-vistas{display:inline-flex;gap:6px}
+#inicio .inicio-vistas button{height:34px;padding:0 14px;border:1px solid var(--border);border-radius:999px;background:#fff;font:inherit;font-size:12.5px;font-weight:800;color:var(--dim);cursor:pointer}
+#inicio .inicio-vistas button:hover{border-color:var(--border2);color:var(--text)}
+#inicio .inicio-vistas button.ativa{background:var(--text);border-color:var(--text);color:#fff}
+#inicio .inicio-ordem-nota{font-size:12.5px;color:var(--dim)}
+#inicio .inicio-ordem-nota button{border:0;background:none;padding:0;font:inherit;font-weight:800;color:var(--blue);cursor:pointer;text-decoration:underline}
+#inicio .inicio-tabela-card{background:var(--surface);border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow);overflow:hidden}
+#inicio .inicio-tabela-rolagem{overflow-x:auto}
+#inicio .inicio-tabela{width:100%;min-width:940px;border-collapse:collapse;font-size:13px}
+#inicio .inicio-tabela thead th{padding:0;background:#FAF8F4;border-bottom:1px solid var(--border2);text-align:left}
+#inicio .inicio-tabela thead th button{display:block;width:100%;padding:11px 12px;border:0;background:none;text-align:left;font:700 10px/1.2 "Geist Mono",monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);cursor:pointer;white-space:nowrap}
+#inicio .inicio-tabela thead th button:hover,#inicio .inicio-tabela thead th[aria-sort] button{color:var(--text)}
+#inicio .inicio-tabela thead th button:focus-visible{outline:2px solid var(--blue-bd);outline-offset:-2px}
+#inicio .inicio-tabela td{padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:top;color:var(--text)}
+#inicio .inicio-tabela tbody tr:last-child td{border-bottom:0}
+#inicio .inicio-tabela tbody+tbody .inicio-tb-grupo th{border-top:1px solid var(--border2)}
+#inicio .inicio-tb-grupo th{padding:10px 12px;background:#FBFAF7;border-bottom:1px solid var(--border);border-left:4px solid var(--border2);text-align:left;font-size:13px;font-weight:400;color:var(--dim)}
+#inicio .inicio-tb-grupo th{text-transform:none;letter-spacing:0;font-family:inherit}
+#inicio .inicio-tb-grupo th b{font-size:14px;color:var(--text)}
+#inicio .inicio-tb-grupo th small{margin-left:10px;font-size:12px}
+#inicio .inicio-tb-grupo.overdue th{border-left-color:var(--red)}
+#inicio .inicio-tb-grupo.today th{border-left-color:#7A1414}
+#inicio .inicio-tb-grupo.upcoming th{border-left-color:var(--green)}
+#inicio .inicio-tb-grupo.no-date th{border-left-color:var(--xdim)}
+#inicio .inicio-linha{cursor:pointer}
+#inicio .inicio-linha:hover td{background:#FBFAF7}
+#inicio .inicio-linha:focus-visible{outline:2px solid var(--blue-bd);outline-offset:-2px}
+#inicio .inicio-col-dias{width:1%;white-space:nowrap}
+#inicio .inicio-col-prazo{width:1%;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:700}
+#inicio .inicio-col-caso b{display:block;white-space:nowrap}
+#inicio .inicio-col-caso span,#inicio .inicio-col-origem span{display:block;font-size:12px;color:var(--dim)}
+#inicio .inicio-col-etapa{min-width:170px}
+#inicio .inicio-etapa-nome{display:block}
+#inicio .inicio-col-etapa .inicio-tag{display:inline-flex;margin-top:4px}
+#inicio .inicio-col-acao{min-width:220px;max-width:380px}
+#inicio .inicio-col-acao p{margin:0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4}
+#inicio .inicio-sem{color:var(--xdim)}
+#inicio .inicio-col-resp{white-space:nowrap}
+@media print{#inicio .inicio-barra-vista{display:none}#inicio .inicio-col-acao p{display:block}}
