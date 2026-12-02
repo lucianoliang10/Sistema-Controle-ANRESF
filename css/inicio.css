@@ -139,6 +139,9 @@
 #inicio .inicio-vistas button:hover{border-color:var(--border2);color:var(--text)}
 #inicio .inicio-vistas button.ativa{background:var(--text);border-color:var(--text);color:#fff}
 #inicio .inicio-ordem-nota{font-size:12.5px;color:var(--dim)}
+#inicio .inicio-exportar{margin-left:auto;height:34px;padding:0 14px;border:1px solid var(--border);border-radius:999px;background:#fff;font:inherit;font-size:12.5px;font-weight:800;color:var(--text);cursor:pointer;white-space:nowrap}
+#inicio .inicio-exportar:hover{border-color:var(--border2)}
+#inicio .inicio-exportar:disabled{opacity:.6;cursor:progress}
 #inicio .inicio-ordem-nota button{border:0;background:none;padding:0;font:inherit;font-weight:800;color:var(--blue);cursor:pointer;text-decoration:underline}
 #inicio .inicio-tabela-card{background:var(--surface);border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow);overflow:hidden}
 #inicio .inicio-tabela-rolagem{overflow-x:auto}
