@@ -264,7 +264,7 @@ function inicioTabelaHtml(lista, gestor, ordem = inicioOrdem) {
   }).join('');
   let corpo;
   if (ordem.coluna) {
-    corpo = `<tbody>${inicioOrdenar(lista, ordem.coluna, ordem.desc).map((p) => inicioLinhaHtml(p, gestor)).join('')}</tbody>`;
+    corpo = `<tbody>${inicioNaOrdemDaTela(lista, ordem).map((p) => inicioLinhaHtml(p, gestor)).join('')}</tbody>`;
   } else {
     const grupos = agruparPendencias(lista);
     corpo = INICIO_GRUPOS.filter((g) => grupos[g.key].length > 0).map((g) => `<tbody>
@@ -275,14 +275,68 @@ function inicioTabelaHtml(lista, gestor, ordem = inicioOrdem) {
   return `<section class="inicio-tabela-card"><div class="inicio-tabela-rolagem"><table class="inicio-tabela"><thead><tr>${cabecalho}</tr></thead>${corpo}</table></div></section>`;
 }
 
-// Escolha da visão e, com a tabela ordenada por coluna, o atalho para voltar.
+// As pendências na ordem em que a tela mostra: por urgência (um grupo depois
+// do outro) ou pela coluna escolhida no cabeçalho.
+function inicioNaOrdemDaTela(lista, ordem = inicioOrdem) {
+  if (ordem.coluna) return inicioOrdenar(lista, ordem.coluna, ordem.desc);
+  const grupos = agruparPendencias(lista);
+  return INICIO_GRUPOS.flatMap((g) => grupos[g.key]);
+}
+
+// Excel: as mesmas colunas da tabela, na mesma ordem da tela. Como a planilha
+// não tem os títulos dos grupos, a situação vira a primeira coluna; e a etiqueta
+// "Tarefa"/"Etapa", que na tela fica dentro da coluna Etapa, ganha a sua.
+const INICIO_SITUACAO_EXPORT = { overdue: 'Vencida', today: 'Vence hoje', upcoming: 'À vencer', 'no-date': 'Sem prazo' };
+function inicioLinhasExport(lista, gestor, ordem = inicioOrdem) {
+  const cabecalho = ['Situação', 'Faltam', 'Prazo', 'Caso', 'Partes', 'Tipo do caso', 'Série', 'Etapa', 'Tarefa ou etapa', 'O que fazer'];
+  if (gestor) cabecalho.push('Responsável');
+  const semTraco = (v) => (v && v !== '—' ? String(v) : '');
+  const linhas = inicioNaOrdemDaTela(lista, ordem).map((p) => {
+    const linha = [
+      INICIO_SITUACAO_EXPORT[p.grupo] || '', inicioDiasLabel(p.dias), semTraco(p.prazoBr), String(p.numero ?? ''), inicioNomeCaso(p),
+      semTraco(p.origem), semTraco(p.serie), semTraco(p.etapaNome), semTraco(p.tipo), semTraco(p.detalhe),
+    ];
+    if (gestor) linha.push(semTraco(p.responsavel));
+    return linha;
+  });
+  return [cabecalho, ...linhas];
+}
+
+// "pendencias-anresf-2026-12-02.xlsx"; com filtro na tela, o nome avisa que o
+// arquivo não tem todas as pendências. A data é a do computador, não a UTC.
+function inicioNomeArquivoExport(filtrado, agora = new Date()) {
+  const dia = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}-${String(agora.getDate()).padStart(2, '0')}`;
+  return `pendencias-anresf${filtrado ? '-filtrado' : ''}-${dia}.xlsx`;
+}
+
+// Exporta o que está na tela: os filtros e a ordem valem para o arquivo.
+async function exportarInicioExcel(botao) {
+  const textoOriginal = botao ? botao.textContent : '';
+  if (botao) { botao.disabled = true; botao.textContent = 'Gerando…'; }
+  try {
+    const visiveis = pendenciasVisiveis(pendenciasTodas());
+    if (!visiveis.length) { window.alert('Não há pendências para exportar.'); return; }
+    const gestor = typeof ehGestorOuAdmin === 'function' && ehGestorOuAdmin();
+    const filtrado = typeof prazosFiltrosVazios === 'function' && !prazosFiltrosVazios();
+    const bytes = montarXlsx(inicioLinhasExport(visiveis, gestor), 'Pendências');
+    baixarArquivo(bytes, inicioNomeArquivoExport(filtrado), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  } catch (erro) {
+    console.error('Erro ao exportar as pendências:', erro);
+    window.alert('Não foi possível gerar o Excel. Tente novamente.');
+  } finally {
+    if (botao) { botao.disabled = false; botao.textContent = textoOriginal; }
+  }
+}
+
+// Escolha da visão, o atalho para voltar à ordem por urgência e o Excel.
 function inicioBarraVista(total) {
   const botao = (id, rotulo) => `<button type="button" class="${inicioVista === id ? 'ativa' : ''}" data-inicio-vista="${id}" aria-pressed="${inicioVista === id}">${rotulo}</button>`;
   const coluna = INICIO_COLUNAS.find((c) => c.id === inicioOrdem.coluna);
   const ordem = inicioVista === 'colunas' && coluna
     ? `<span class="inicio-ordem-nota">Ordenado por ${esc(coluna.rotulo.toLowerCase())}. <button type="button" data-inicio-ordem="">Voltar à ordem por urgência</button></span>`
     : (inicioVista === 'colunas' && total ? '<span class="inicio-ordem-nota">Clique no título de uma coluna para ordenar, e numa linha para abrir o caso.</span>' : '');
-  return `<div class="inicio-barra-vista"><div class="inicio-vistas" role="group" aria-label="Como ver as pendências">${botao('colunas', 'Colunas')}${botao('cartoes', 'Cartões')}</div>${ordem}</div>`;
+  const excel = total ? '<button type="button" class="inicio-exportar" data-inicio-exportar title="Baixa as pendências que estão na tela, com os filtros e a ordem atuais">Exportar Excel</button>' : '';
+  return `<div class="inicio-barra-vista"><div class="inicio-vistas" role="group" aria-label="Como ver as pendências">${botao('colunas', 'Colunas')}${botao('cartoes', 'Cartões')}</div>${ordem}${excel}</div>`;
 }
 
 function inicioRenderGrupos(grupos) {
@@ -394,6 +448,8 @@ function conectarControlesInicio() {
     inicioOrdem = !coluna ? { coluna: '', desc: false } : { coluna, desc: inicioOrdem.coluna === coluna ? !inicioOrdem.desc : false };
     renderInicio().then(() => { if (coluna) document.querySelector(`#inicio th [data-inicio-ordem="${coluna}"]`)?.focus(); });
   }));
+
+  document.querySelector('#inicio [data-inicio-exportar]')?.addEventListener('click', (event) => exportarInicioExcel(event.currentTarget));
 
   // Cartão ou linha da tabela: abre o caso no fluxograma, com a etapa aberta.
   const abrir = (el) => {

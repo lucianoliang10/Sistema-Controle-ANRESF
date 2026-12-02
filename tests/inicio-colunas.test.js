@@ -99,3 +99,53 @@ test('a visão em colunas é a padrão, e a marca "último aberto" conhece as li
   assert.match(c.inicioBarraVista(5), /data-inicio-vista="cartoes" aria-pressed="false">Cartões/);
   assert.match(fs.readFileSync('js/caso-visitado.js', 'utf8'), /base: '\.inicio-linha', atributo: 'data-numero'/);
 });
+
+// Excel do Início: o arquivo leva o que a tela mostra, na mesma ordem.
+const planilha = (ls, gestor, ordem) => JSON.parse(JSON.stringify(c.inicioLinhasExport(ls, gestor, ordem)));
+
+test('Excel: as colunas da tabela, mais a situação e "tarefa ou etapa"', () => {
+  const linhas = planilha(lista, false, { coluna: '', desc: false });
+  assert.deepEqual(linhas[0], ['Situação', 'Faltam', 'Prazo', 'Caso', 'Partes', 'Tipo do caso', 'Série', 'Etapa', 'Tarefa ou etapa', 'O que fazer']);
+  assert.equal(linhas.length, 6, 'cabeçalho e uma linha por pendência');
+  assert.deepEqual(linhas[1], ['Vencida', '3d em atraso', '10/12/2026', '4', 'Cuiabá x Vitória', 'Denúncia', 'A', 'Acompanhamento', 'Tarefa', 'Fazer 4']);
+  assert.deepEqual(linhas[2], ['Vence hoje', 'Vence hoje', '10/12/2026', '12', 'Clube 12', 'Solvência', 'A', 'Ordem de Cumprimento', 'Etapa', ''], 'sem descrição, célula vazia');
+});
+
+test('Excel: na ordem padrão segue a urgência, como a tela', () => {
+  const linhas = planilha(lista, false, { coluna: '', desc: false });
+  assert.deepEqual(linhas.slice(1).map((l) => l[3]), ['4', '12', '21', '30', '7']);
+  assert.deepEqual(linhas.slice(1).map((l) => l[0]), ['Vencida', 'Vence hoje', 'À vencer', 'À vencer', 'Sem prazo']);
+});
+
+test('Excel: sem prazo e sem série saem como célula vazia, não como traço', () => {
+  const linhas = planilha(lista, false, { coluna: '', desc: false });
+  const semPrazo = linhas.find((l) => l[3] === '7');
+  assert.equal(semPrazo[1], 'Sem prazo');
+  assert.equal(semPrazo[2], '', 'prazo vazio');
+  assert.equal(linhas.find((l) => l[3] === '21')[6], '', 'série vazia');
+  linhas.forEach((l) => assert.equal(l.includes('—'), false));
+});
+
+test('Excel: com a tabela ordenada por coluna, o arquivo sai na mesma ordem', () => {
+  assert.deepEqual(planilha(lista, false, { coluna: 'caso', desc: true }).slice(1).map((l) => l[3]), ['30', '21', '12', '7', '4']);
+  assert.deepEqual(planilha(lista, false, { coluna: 'partes', desc: false }).slice(1).map((l) => l[4]), ['Clube 7', 'Clube 12', 'Clube 21', 'Clube 30', 'Cuiabá x Vitória']);
+});
+
+test('Excel: gestor ganha a coluna Responsável; analista não', () => {
+  const gestor = planilha(lista, true, { coluna: '', desc: false });
+  assert.equal(gestor[0][10], 'Responsável');
+  assert.deepEqual(gestor.slice(1).map((l) => l[10]), ['Luciano', 'Ana', 'Ana', 'Ana', 'Bia']);
+  planilha(lista, false, { coluna: '', desc: false }).forEach((l) => assert.equal(l.length, 10));
+  gestor.forEach((l) => assert.equal(l.length, 11, 'todas as linhas com o mesmo número de colunas'));
+});
+
+test('Excel: o nome do arquivo traz a data do computador e avisa quando há filtro', () => {
+  const dia = new Date(2026, 11, 2, 23, 30);
+  assert.equal(c.inicioNomeArquivoExport(false, dia), 'pendencias-anresf-2026-12-02.xlsx');
+  assert.equal(c.inicioNomeArquivoExport(true, dia), 'pendencias-anresf-filtrado-2026-12-02.xlsx');
+});
+
+test('Excel: o botão aparece nas duas visões, e some quando não há pendências', () => {
+  assert.match(c.inicioBarraVista(5), /data-inicio-exportar[^>]*>Exportar Excel<\/button>/);
+  assert.doesNotMatch(c.inicioBarraVista(0), /data-inicio-exportar/);
+});
