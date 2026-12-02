@@ -1,5 +1,6 @@
 // Painel inicial (Início): as pendências do usuário logado, com os filtros
 // do antigo painel Prazos críticos (os dois foram unificados aqui).
+// A lista aparece em COLUNAS (tabela) ou em cartões; ver "visão em colunas".
 // - Analista: vê apenas as pendências cujo Responsável casa com o seu nome/e-mail.
 // - Gestor e Administrador: veem TODAS, com filtro por responsável e "Só as minhas".
 //
@@ -187,6 +188,103 @@ function inicioRenderCard(p) {
   `;
 }
 
+// ---------- visão em colunas ----------
+// A lista de pendências pode ser vista em COLUNAS (tabela, a visão padrão) ou
+// em CARTÕES. A escolha fica lembrada no navegador.
+const INICIO_VISTA_STORAGE = 'anresf.inicio.vista';
+let inicioVista = 'colunas';
+try { if (typeof localStorage !== 'undefined' && localStorage.getItem(INICIO_VISTA_STORAGE) === 'cartoes') inicioVista = 'cartoes'; } catch (erro) { /* sem armazenamento: fica em colunas */ }
+// Ordem da tabela. Coluna vazia = por urgência, separada nos grupos (Vencidas,
+// Vencem hoje...). Clicar num cabeçalho ordena por aquela coluna, sem grupos.
+let inicioOrdem = { coluna: '', desc: false };
+
+const INICIO_COLUNAS = [
+  { id: 'dias', rotulo: 'Faltam', dica: 'Quantos dias faltam para o prazo final' },
+  { id: 'prazo', rotulo: 'Prazo', dica: 'Data do prazo final' },
+  { id: 'caso', rotulo: 'Caso' },
+  { id: 'partes', rotulo: 'Partes', dica: 'O clube; nas denúncias, denunciante x clube' },
+  { id: 'origem', rotulo: 'Tipo do caso' },
+  { id: 'serie', rotulo: 'Série' },
+  { id: 'etapa', rotulo: 'Etapa', dica: 'Em que etapa do caso está a pendência' },
+  { id: 'acao', rotulo: 'O que fazer', dica: 'A observação da tarefa ou o objeto da etapa' },
+  { id: 'responsavel', rotulo: 'Responsável', soGestor: true },
+];
+
+// As partes do caso, sem o número e sem a origem: "SAF Botafogo", "Cuiabá x Vitória".
+function inicioNomeCaso(p) {
+  const partes = String(p.casoLabel || '').split(' · ');
+  return partes.length > 1 ? partes[1] : (p.clube || '');
+}
+
+// Lista ordenada por uma coluna. Sem prazo vai sempre para o fim nas colunas
+// de prazo; empate cai na urgência.
+function inicioOrdenar(lista, coluna, desc = false) {
+  const dias = (p) => (Number.isFinite(p.dias) ? p.dias : null);
+  const texto = { caso: (p) => String(p.numero || ''), partes: (p) => inicioNomeCaso(p), origem: (p) => String(p.origem || ''), serie: (p) => (p.serie && p.serie !== '—' ? String(p.serie) : 'ZZZ'), etapa: (p) => String(p.etapaNome || ''), acao: (p) => String(p.detalhe || p.etapaNome || ''), responsavel: (p) => String(p.responsavel || '') }[coluna];
+  const porUrgencia = (a, b) => {
+    const da = dias(a); const db = dias(b);
+    if (da === null || db === null) return (da === null) - (db === null);
+    return da - db;
+  };
+  const sinal = desc ? -1 : 1;
+  return lista.slice().sort((a, b) => {
+    if (!texto) {
+      const da = dias(a); const db = dias(b);
+      if (da === null || db === null) return (da === null) - (db === null); // sem prazo no fim, nas duas direções
+      return (da - db) * sinal;
+    }
+    return (compararCaso(texto(a), texto(b)) * sinal) || porUrgencia(a, b);
+  });
+}
+
+function inicioLinhaHtml(p, gestor) {
+  const acao = p.detalhe || '';
+  return `
+    <tr class="inicio-linha ${p.grupo}" data-etapa-id="${esc(p.etapaId)}" data-numero="${esc(p.numero)}" tabindex="0" title="Abrir no fluxograma">
+      <td class="inicio-col-dias"><span class="inicio-card-dias ${p.grupo}">${esc(inicioDiasLabel(p.dias))}</span></td>
+      <td class="inicio-col-prazo">${esc(p.prazoBr)}</td>
+      <td class="inicio-col-caso"><b>Caso ${esc(p.numero)}</b></td>
+      <td class="inicio-col-partes">${esc(inicioNomeCaso(p))}</td>
+      <td class="inicio-col-origem">${esc(p.origem)}</td>
+      <td class="inicio-col-serie">${p.serie && p.serie !== '—' ? esc(p.serie) : '<span class="inicio-sem">—</span>'}</td>
+      <td class="inicio-col-etapa"><span class="inicio-etapa-nome">${esc(p.etapaNome)}</span><span class="inicio-tag ${p.tipo === 'Etapa' ? 'is-etapa' : 'is-tarefa'}">${esc(p.tipo)}</span></td>
+      <td class="inicio-col-acao">${acao ? `<p title="${esc(acao)}">${esc(acao)}</p>` : '<span class="inicio-sem">Sem descrição</span>'}</td>
+      ${gestor ? `<td class="inicio-col-resp">${esc(p.responsavel)}</td>` : ''}
+    </tr>`;
+}
+
+// A tabela inteira. Na ordem padrão, um bloco por grupo de urgência, com o
+// título do grupo; ordenada por uma coluna, uma lista só.
+function inicioTabelaHtml(lista, gestor, ordem = inicioOrdem) {
+  const colunas = INICIO_COLUNAS.filter((c) => !c.soGestor || gestor);
+  const cabecalho = colunas.map((c) => {
+    const ativa = ordem.coluna === c.id;
+    const seta = ativa ? (ordem.desc ? ' ▼' : ' ▲') : '';
+    return `<th scope="col" class="inicio-col-${c.id}"${ativa ? ` aria-sort="${ordem.desc ? 'descending' : 'ascending'}"` : ''}><button type="button" data-inicio-ordem="${c.id}" title="${esc(c.dica ? `${c.dica}. ` : '')}Clique para ordenar">${esc(c.rotulo)}${seta}</button></th>`;
+  }).join('');
+  let corpo;
+  if (ordem.coluna) {
+    corpo = `<tbody>${inicioOrdenar(lista, ordem.coluna, ordem.desc).map((p) => inicioLinhaHtml(p, gestor)).join('')}</tbody>`;
+  } else {
+    const grupos = agruparPendencias(lista);
+    corpo = INICIO_GRUPOS.filter((g) => grupos[g.key].length > 0).map((g) => `<tbody>
+        <tr class="inicio-tb-grupo ${g.cls}"><th colspan="${colunas.length}" scope="colgroup"><b>${esc(g.title)}</b> <span class="inicio-grupo-cont">${grupos[g.key].length}</span><small>${esc(g.sub)}</small></th></tr>
+        ${grupos[g.key].map((p) => inicioLinhaHtml(p, gestor)).join('')}
+      </tbody>`).join('');
+  }
+  return `<section class="inicio-tabela-card"><div class="inicio-tabela-rolagem"><table class="inicio-tabela"><thead><tr>${cabecalho}</tr></thead>${corpo}</table></div></section>`;
+}
+
+// Escolha da visão e, com a tabela ordenada por coluna, o atalho para voltar.
+function inicioBarraVista(total) {
+  const botao = (id, rotulo) => `<button type="button" class="${inicioVista === id ? 'ativa' : ''}" data-inicio-vista="${id}" aria-pressed="${inicioVista === id}">${rotulo}</button>`;
+  const coluna = INICIO_COLUNAS.find((c) => c.id === inicioOrdem.coluna);
+  const ordem = inicioVista === 'colunas' && coluna
+    ? `<span class="inicio-ordem-nota">Ordenado por ${esc(coluna.rotulo.toLowerCase())}. <button type="button" data-inicio-ordem="">Voltar à ordem por urgência</button></span>`
+    : (inicioVista === 'colunas' && total ? '<span class="inicio-ordem-nota">Clique no título de uma coluna para ordenar, e numa linha para abrir o caso.</span>' : '');
+  return `<div class="inicio-barra-vista"><div class="inicio-vistas" role="group" aria-label="Como ver as pendências">${botao('colunas', 'Colunas')}${botao('cartoes', 'Cartões')}</div>${ordem}</div>`;
+}
+
 function inicioRenderGrupos(grupos) {
   const secoes = INICIO_GRUPOS
     .filter((g) => grupos[g.key].length > 0)
@@ -237,12 +335,16 @@ async function renderInicio() {
   const grupos = agruparPendencias(visiveis);
   const gruposKpi = agruparPendencias(doPerfil);
 
+  const gestor = typeof ehGestorOuAdmin === 'function' && ehGestorOuAdmin();
+  // Sem pendências, vale o aviso de "tudo em dia" nas duas visões.
+  const lista = inicioVista === 'colunas' && visiveis.length ? inicioTabelaHtml(visiveis, gestor) : inicioRenderGrupos(grupos);
   panel.innerHTML = `
     <div class="inicio-layout">
       ${inicioRenderHero(visiveis.length)}
       ${inicioRenderKpis(gruposKpi)}
       ${inicioRenderFiltro(doPerfil, visiveis.length)}
-      ${inicioRenderGrupos(grupos)}
+      ${inicioBarraVista(visiveis.length)}
+      ${lista}
     </div>
   `;
 
@@ -281,16 +383,31 @@ function conectarControlesInicio() {
     }));
   }
 
-  document.querySelectorAll('.inicio-card').forEach((card) => {
-    card.addEventListener('click', () => {
-      const etapaId = card.dataset.etapaId;
-      const numero = card.dataset.numero;
-      if (numero && typeof casoSelecionado !== 'undefined') casoSelecionado = String(numero);
-      if (typeof renderizarFluxograma === 'function') renderizarFluxograma();
-      const navFluxograma = document.querySelector('.nav-item[data-panel="fluxograma"]');
-      if (navFluxograma && typeof activatePanel === 'function') activatePanel('fluxograma', navFluxograma);
-      if (etapaId && typeof abrirDrawerEtapa === 'function') abrirDrawerEtapa(etapaId);
-    });
+  document.querySelectorAll('#inicio [data-inicio-vista]').forEach((btn) => btn.addEventListener('click', () => {
+    inicioVista = btn.dataset.inicioVista === 'cartoes' ? 'cartoes' : 'colunas';
+    try { localStorage.setItem(INICIO_VISTA_STORAGE, inicioVista); } catch (erro) { /* a escolha vale só até recarregar */ }
+    renderInicio().then(() => document.querySelector(`#inicio [data-inicio-vista="${inicioVista}"]`)?.focus());
+  }));
+  // Cabeçalho da tabela: primeiro clique ordena, o segundo inverte.
+  document.querySelectorAll('#inicio [data-inicio-ordem]').forEach((btn) => btn.addEventListener('click', () => {
+    const coluna = btn.dataset.inicioOrdem;
+    inicioOrdem = !coluna ? { coluna: '', desc: false } : { coluna, desc: inicioOrdem.coluna === coluna ? !inicioOrdem.desc : false };
+    renderInicio().then(() => { if (coluna) document.querySelector(`#inicio th [data-inicio-ordem="${coluna}"]`)?.focus(); });
+  }));
+
+  // Cartão ou linha da tabela: abre o caso no fluxograma, com a etapa aberta.
+  const abrir = (el) => {
+    const etapaId = el.dataset.etapaId;
+    const numero = el.dataset.numero;
+    if (numero && typeof casoSelecionado !== 'undefined') casoSelecionado = String(numero);
+    if (typeof renderizarFluxograma === 'function') renderizarFluxograma();
+    const navFluxograma = document.querySelector('.nav-item[data-panel="fluxograma"]');
+    if (navFluxograma && typeof activatePanel === 'function') activatePanel('fluxograma', navFluxograma);
+    if (etapaId && typeof abrirDrawerEtapa === 'function') abrirDrawerEtapa(etapaId);
+  };
+  document.querySelectorAll('#inicio .inicio-card, #inicio .inicio-linha').forEach((el) => {
+    el.addEventListener('click', () => abrir(el));
+    if (el.matches('.inicio-linha')) el.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); abrir(el); } });
   });
 }
 
