@@ -123,3 +123,4 @@
 .sv-barras{gap:10px}
 .ind-modal .sv-tbl-conferir tbody th{text-transform:none;letter-spacing:0;background:none;font:inherit;font-weight:700;color:var(--text)}
 .sv .sv-tbl .larga{width:12%;min-width:130px}
+.sv-partes{display:block;margin-top:3px;font-weight:400;font-size:11.5px;line-height:1.45;color:var(--dim)}

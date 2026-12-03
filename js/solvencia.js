@@ -5,6 +5,8 @@
 // O regulamento tem três ciclos por ano, com data de corte em 28/02, 30/06 e
 // 31/10. A base de cada ciclo tem uma linha por obrigação declarada:
 //   * Atrasos – Empregados      (o clube deve a atletas e funcionários)
+//   * Atrasos – Atletas e CT Ativos (atletas e comissão técnica em atividade;
+//     a planilha separa, mas na análise conta junto com os empregados)
 //   * Atrasos – Poder Público   (tributos e contribuições)
 //   * Atrasos – Outros Clubes   (o clube DEVE a outro clube)
 //   * Créditos – Outros Clubes  (o clube TEM A RECEBER de outro clube)
@@ -57,7 +59,9 @@ function solvTipo(texto) {
   const k = solvChave(texto);
   if (k.startsWith('CREDITOS')) return 'creditos';
   if (!k.startsWith('ATRASOS')) return '';
-  if (k.includes('EMPREGADOS')) return 'empregados';
+  // Atletas e comissão técnica ativos vêm num tipo à parte na planilha, mas
+  // são dívida com empregados como as outras.
+  if (k.includes('EMPREGADOS') || k.includes('ATLETAS')) return 'empregados';
   if (k.includes('PODER PUBLICO')) return 'publico';
   if (k.includes('OUTROS CLUBES')) return 'clubes';
   return '';
@@ -211,6 +215,7 @@ function solvLerBase(matriz, opcoes = {}) {
   const pessoas = new Map(); // clube -> Map(chave da pessoa -> número)
   const cortes = new Map();
   const declarantes = new Map(); // todo clube que aparece na base, mesmo sem nenhum valor
+  const rotulos = new Map(); // como o tipo veio escrito na planilha -> { tipo, linhas, valor }
   let ignoradas = 0;
   for (let i = 1; i < matriz.length; i += 1) {
     const l = matriz[i] || [];
@@ -251,6 +256,10 @@ function solvLerBase(matriz, opcoes = {}) {
       }
     }
     linhas.push(linha);
+    const rotulo = solvTexto(l[c.tipo]);
+    if (!rotulos.has(rotulo)) rotulos.set(rotulo, { rotulo, tipo, linhas: 0, valor: 0 });
+    rotulos.get(rotulo).linhas += 1;
+    rotulos.get(rotulo).valor += linha.valor;
   }
   const maisFrequente = Array.from(cortes.entries()).sort((a, b) => b[1] - a[1])[0];
   const corte = maisFrequente ? maisFrequente[0] : '';
@@ -272,7 +281,7 @@ function solvLerBase(matriz, opcoes = {}) {
     const candidatos = Array.from(citados.entries()).filter(([p, serie]) => { const np = new Set(solvNucleo(p)); return serie === d.serie && miolo.length > 0 && miolo.every((x) => np.has(x)); });
     if (candidatos.length === 1) { d.padrao = candidatos[0][0]; d.padraoAproximado = true; }
   });
-  return { corte, formato, linhas, declarantes: Array.from(declarantes.values()), ignoradas, avisos };
+  return { corte, formato, linhas, declarantes: Array.from(declarantes.values()), ignoradas, avisos, rotulos: Array.from(rotulos.values()).map((r) => ({ ...r, valor: Math.round(r.valor) })) };
 }
 
 // Aba "Resumo" do modelo novo: uma linha por arquivo de clube. Devolve os
@@ -307,6 +316,8 @@ function solvResumoBase(base) {
   const semPadrao = entreClubes.filter((l) => !l.contrapartePadrao);
   return {
     formato: base.formato, linhas: base.linhas.length, ignoradas: base.ignoradas,
+    // Tipos da planilha que foram somados num só (ex.: Empregados + Atletas e CT Ativos).
+    rotulosPorTipo: Object.fromEntries(SOLV_ORDEM_TIPOS.map((t) => [t, (base.rotulos || []).filter((r) => r.tipo === t)])),
     clubes: base.declarantes.length, clubesComLinhas: new Set(base.linhas.map((l) => l.clube)).size,
     porTipo, atraso: SOLV_ATRASOS.reduce((s, t) => s + porTipo[t].valor, 0), creditos: porTipo.creditos.valor,
     pessoas: Array.from(solvAgrupar(base.linhas.filter((l) => l.tipo === 'empregados'), (l) => l.clube).values()).reduce((s, ls) => s + new Set(ls.map((l) => l.pessoa)).size, 0),
@@ -393,6 +404,12 @@ function solvPanorama(ciclo, filtro = {}) {
     };
   });
   const faixas = SOLV_FAIXAS.map(([de, ate, rotulo]) => { const ls = atrasos.filter((l) => l.dias !== null && l.dias >= de && l.dias <= ate); return { rotulo, valor: solvSoma(ls), linhas: ls.length }; });
+  // O que não tem idade: sem vencimento, ou com vencimento depois do corte.
+  // Só aparecem quando existem, para as faixas somarem o total em atraso.
+  [['Sem vencimento informado', (l) => l.dias === null], ['Vencimento depois da data de corte', (l) => l.dias !== null && l.dias < 0]].forEach(([rotulo, cabe]) => {
+    const ls = atrasos.filter(cabe);
+    if (ls.length) faixas.push({ rotulo, valor: solvSoma(ls), linhas: ls.length });
+  });
   // A quem os clubes devem, entre clubes. Sem a localização (modelo novo sem
   // planilha auxiliar), o que não é série A ou B fica num grupo só.
   const porPadrao = solvDeclarantesPorPadrao(ciclo);

@@ -205,7 +205,7 @@ function solvHtmlPanorama() {
       ${tipo('publico', 'publico')}${tipo('clubes', 'clubes')}${tipo('empregados', 'empregados')}
       ${solvKpi(solvCurto(atual.creditos.valor), 'A receber de outros clubes', `declarado por ${solvPlural(atual.creditos.clubes, 'clube', 'clubes')}${v ? `<br>${solvDelta(v.creditos, anterior.creditos.valor)}` : ''}`)}
     </div>
-    <p class="sv-nota">${serieLinha || 'Nenhum valor em atraso com esses filtros'}${regimeLinha ? `. ${regimeLinha}` : ''}. Empregados: ${solvPlural(atual.pessoas, 'pessoa com valor em atraso', 'pessoas com valores em atraso')}.</p>
+    <p class="sv-nota">${serieLinha || 'Nenhum valor em atraso com esses filtros'}${regimeLinha ? `. ${regimeLinha}` : ''}. Empregados, contando atletas e comissão técnica: ${solvPlural(atual.pessoas, 'pessoa com valor em atraso', 'pessoas com valores em atraso')}.</p>
     <div class="sv-grid4">
       ${solvBarras('Transitória × aplicação plena', 'Pela Data de Registro BID: até 2025 é transitória; de 2026 em diante, aplicação plena. No poder público, que não passa pelo BID, vale o vencimento', atual.porRegime, 'neutro')}
       ${solvBarras('Status dos atrasos', 'Como cada clube preencheu', atual.porStatus, 'neutro')}
@@ -366,7 +366,9 @@ function solvHtmlImportacao() {
   } else if (imp.etapa === 'conferir') {
     const r = imp.resumo;
     const existente = solvDados.ciclos.find((c) => c.corte === imp.lida.corte);
-    const tipoLinha = (t, nome) => `<tr><th scope="row">${nome}</th><td class="n">${r.porTipo[t].linhas.toLocaleString('pt-BR')}</td><td class="n">${solvReais(r.porTipo[t].valor)}</td></tr>`;
+    // Quando a planilha traz mais de um tipo somado num só, mostra de onde veio cada parte.
+    const partes = (t) => { const rs = (r.rotulosPorTipo && r.rotulosPorTipo[t]) || []; return rs.length > 1 ? `<small class="sv-partes">${rs.map((x) => `${solvEsc(x.rotulo)}: ${x.linhas.toLocaleString('pt-BR')} linhas, ${solvReais(x.valor)}`).join('<br>')}</small>` : ''; };
+    const tipoLinha = (t, nome) => `<tr><th scope="row">${nome}${partes(t)}</th><td class="n">${r.porTipo[t].linhas.toLocaleString('pt-BR')}</td><td class="n">${solvReais(r.porTipo[t].valor)}</td></tr>`;
     const alertas = [
       ...imp.lida.avisos,
       r.contrapartesSemPadrao.linhas ? `${solvPlural(r.contrapartesSemPadrao.linhas, 'linha entre clubes está', 'linhas entre clubes estão')} com a contraparte sem nome padrão (${solvPlural(r.contrapartesSemPadrao.nomes, 'nome diferente', 'nomes diferentes')}, ${solvCurto(r.contrapartesSemPadrao.valor)}). Elas entram no panorama, mas ficam fora do cruzamento.` : '',
@@ -412,6 +414,7 @@ function solvRenderBase(painel) {
     <div class="sv">
       <section class="sv-card"><h3>Ciclos importados</h3><p class="sv-sub">Do mais recente para o mais antigo. Importar de novo a planilha de uma data de corte substitui a base daquela data.</p>${solvHtmlCiclos()}</section>
       <section class="sv-card sv-pend"><h3>Como a base é guardada</h3>
+        <p><b>Empregados, atletas e comissão técnica juntos.</b> A planilha separa "Atrasos – Empregados" de "Atrasos – Atletas e CT Ativos"; nos painéis os dois contam como dívida com empregados.</p>
         <p><b>Sem CPF e sem nome de empregado.</b> A planilha é lida no navegador de quem importa. O CPF não é lido, e cada empregado vira um número dentro do clube, que só serve para contar quantas pessoas têm valor em atraso.</p>
         <p><b>Nome do atleta só entre clubes.</b> Nas dívidas e nos créditos entre clubes o nome do atleta é guardado, porque é ele que permite pôr as duas declarações lado a lado.</p>
         <p><b>Nome padrão dos clubes.</b> As planilhas do 3º ciclo de 2026 em diante já trazem o nome padrão de cada clube. Nas anteriores, o sistema usa a planilha auxiliar, escolhida junto na importação.</p></section>

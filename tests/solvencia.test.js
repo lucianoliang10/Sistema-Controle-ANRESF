@@ -19,7 +19,7 @@ function linhaNova(o) {
     'Clube Informante': o.clube, 'Clube Informante Padrão': padrao, 'Série Informante (Auxílio)': serie, 'Série': serie, 'Número de Protocolo': 'P-1', 'Status da Solvência': 'Concluída',
     Tipo: o.tipo, Credor: o.credor, 'Credor Padrão': o.credorPadrao || '', 'Série Credor (Auxílio)': o.credorSerie || '', 'Nome do Atleta': o.atleta || '', CPF: o.cpf || '',
     'Natureza da Obrigação': o.natureza || 'Valor Fixo', 'Data de Registro BID': o.registro || '', 'Data de Corte': o.corte || CORTE, Parcela: o.parcela || '', Vencimento: o.vencimento,
-    'Status Atual': o.status || 'Em Aberto', Moeda: o.moeda || 'BRL', 'Valor Consolidado': o.valorMoeda || o.valor, 'Valor Total': o.valor, Componente: o.componente || '', 'Origem do Vencimento': 'Declarado',
+    'Status Atual': o.status === undefined ? 'Em Aberto' : o.status, Moeda: o.moeda || 'BRL', 'Valor Consolidado': o.valorMoeda || o.valor, 'Valor Total': o.valor, Componente: o.componente || '', 'Origem do Vencimento': 'Declarado',
   };
   return CAB_NOVO.map((c) => (v[c] === undefined ? '' : v[c]));
 }
@@ -77,6 +77,7 @@ const AUXILIO = {
 
 test('utilitários: tipo da linha, datas da planilha e status', () => {
   assert.equal(S.solvTipo('Atrasos – Empregados'), 'empregados');
+  assert.equal(S.solvTipo('Atrasos – Atletas e CT Ativos'), 'empregados', 'atletas e comissão técnica ativos contam como empregados');
   assert.equal(S.solvTipo('Atrasos - Poder Público'), 'publico');
   assert.equal(S.solvTipo('ATRASOS – OUTROS CLUBES'), 'clubes');
   assert.equal(S.solvTipo('Créditos – Outros Clubes'), 'creditos');
@@ -346,4 +347,56 @@ test('resumo da importação: o que a tela mostra antes de gravar', () => {
   assert.equal(r.pessoas, 3);
   assert.deepEqual(r.declarantesSemPadrao, []);
   assert.equal(r.temLocal, false);
+});
+
+// Planilha com o tipo "Atrasos – Atletas e CT Ativos": conta junto com os empregados.
+const ATL = 'Atrasos – Atletas e CT Ativos';
+const COM_ATLETAS = [
+  ...LINHAS,
+  // João já está em Empregados (mesmo CPF); Nuno é novo; nenhuma tem data de registro
+  { clube: 'Aurora', tipo: ATL, credor: 'João Silva', credorPadrao: 'João Silva', atleta: 'João Silva', cpf: '111.222.333-44', natureza: 'Direitos de Imagem', vencimento: '2026-10-10', valor: 7000, componente: 'Direitos de Imagem/PJ' },
+  { clube: 'Aurora', tipo: ATL, credor: 'Nuno Braga', credorPadrao: 'Nuno Braga', atleta: 'Nuno Braga', cpf: '222.333.444-55', natureza: 'Salário CLT', vencimento: '', valor: 12000, componente: 'Salário CLT' },
+  { clube: 'Lótus', tipo: ATL, credor: 'Otto Reis', credorPadrao: 'Otto Reis', atleta: 'Otto Reis', cpf: '333.444.555-66', natureza: 'Bônus de Assinatura (Luvas)', vencimento: '2026-11-15', valor: 4000, status: '' },
+];
+
+test('Atletas e CT Ativos: as linhas entram como empregados, sem perder nenhuma', () => {
+  const lida = lerNova(COM_ATLETAS);
+  assert.equal(lida.linhas.length, 20);
+  assert.equal(lida.ignoradas, 0);
+  assert.equal(lida.linhas.filter((l) => l.tipo === 'empregados').length, 7);
+  assert.deepEqual(lida.rotulos.filter((r) => r.tipo === 'empregados'), [
+    { rotulo: 'Atrasos – Empregados', tipo: 'empregados', linhas: 4, valor: 33000 },
+    { rotulo: 'Atrasos – Atletas e CT Ativos', tipo: 'empregados', linhas: 3, valor: 23000 },
+  ]);
+  const r = S.solvResumoBase(lida);
+  assert.deepEqual(r.porTipo.empregados, { linhas: 7, valor: 56000 });
+  assert.deepEqual(r.rotulosPorTipo.empregados.map((x) => `${x.rotulo}:${x.linhas}`), ['Atrasos – Empregados:4', 'Atrasos – Atletas e CT Ativos:3']);
+  assert.equal(r.rotulosPorTipo.publico.length, 1);
+  assert.equal(r.atraso, 1573000 + 23000);
+});
+
+test('Atletas e CT Ativos: a mesma pessoa nos dois tipos é contada uma vez, e o nome não é gravado', () => {
+  const lida = lerNova(COM_ATLETAS);
+  const aurora = lida.linhas.filter((l) => l.tipo === 'empregados' && l.clube === 'Aurora');
+  assert.deepEqual(aurora.map((l) => l.pessoa), [1, 1, 2, 1, 3], 'João é a pessoa 1 nos dois tipos; Nuno, a 3');
+  const ciclo = cicloDe(lida);
+  const p = S.solvPanorama(ciclo);
+  assert.equal(p.pessoas, 5, 'João, Maria e Nuno na Aurora; Pedro no Cedro; Otto no Lótus');
+  assert.equal(p.porTipo.empregados.valor, 56000);
+  assert.equal(p.porTipo.empregados.clubes, 3);
+  const gravado = JSON.stringify(S.solvCompactar(lida));
+  assert.doesNotMatch(gravado, /Nuno|Braga|Otto|João|222\.?333\.?444|333\.?444\.?555/, 'nem o nome que veio na coluna Credor Padrão');
+});
+
+test('Atletas e CT Ativos: sem data de registro e, às vezes, sem vencimento', () => {
+  const p = S.solvPanorama(cicloDe(lerNova(COM_ATLETAS)));
+  assert.deepEqual(p.porRegime.map((r) => `${r.id}:${r.valor}`), ['transitoria:1378000', 'plena:195000', 'sem-data:23000'], 'sem registro no BID, não dá para dizer o regime');
+  assert.deepEqual(p.faixas.map((f) => `${f.rotulo}:${f.valor}`), [
+    'Até 30 dias:22000', '31 a 90 dias:428000', '91 a 180 dias:430000', '181 a 365 dias:700000', 'Mais de 1 ano:0',
+    'Sem vencimento informado:12000', 'Vencimento depois da data de corte:4000',
+  ]);
+  assert.equal(p.faixas.reduce((s, f) => s + f.valor, 0), p.total, 'as faixas somam o total em atraso');
+  assert.deepEqual(p.porStatus.map((s) => s.nome).includes('Não informado'), true, 'status em branco vira "Não informado"');
+  const semExtras = S.solvPanorama(cicloDe(lerNova()));
+  assert.equal(semExtras.faixas.length, 5, 'as duas faixas extras só aparecem quando há linhas nelas');
 });
