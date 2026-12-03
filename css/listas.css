@@ -82,3 +82,13 @@
 #listas .sx-mig-tbl th:nth-child(2){width:40%}
 #listas .sx-mig-tbl th:nth-child(3){width:12%}
 #listas .sx-mig-tbl td{overflow-wrap:anywhere}
+
+/* Sanções estruturadas: árvores processo → decisões */
+.sx-mig-arvores{display:grid;gap:6px}
+.sx-mig-arvore{border:1px solid var(--border);border-radius:12px;background:#fff;padding:8px 12px}
+.sx-mig-arvore summary{cursor:pointer;font-size:13.5px}
+.sx-mig-arvore ul{list-style:none;margin:8px 0 2px;padding:0;display:grid;gap:4px;font-size:13px;line-height:1.45}
+.sx-mig-arvore li.n0{font-weight:800;margin-top:6px}
+.sx-mig-arvore li.n1{padding-left:16px;border-left:3px solid var(--border2);margin-left:4px}
+.sx-mig-arvore li.n2{padding-left:16px;margin-left:24px;border-left:3px dashed var(--border2);color:var(--dim)}
+.sx-mig-arvore li.alerta{background:#FFF6DD}
