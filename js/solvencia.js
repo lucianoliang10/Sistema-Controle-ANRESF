@@ -262,7 +262,7 @@ function solvLerBase(matriz, opcoes = {}) {
   solvDeclarantesDoResumo(opcoes.resumo).forEach((d) => { if (!declarantes.has(d.nome)) declarantes.set(d.nome, { ...d, padrao: dp.padraoDe(d.nome) }); });
   // Declarante sem nome padrão: procura, entre as contrapartes citadas pelos
   // outros clubes, um nome padrão DA MESMA SÉRIE que contenha o nome dele. Só
-  // vale se for um só. A série evita ligar homônimos (há mais de um "Operário").
+  // vale se for um só. A série evita ligar clubes diferentes com o mesmo nome.
   const usados = new Set(Array.from(declarantes.values()).map((d) => solvChave(d.padrao)).filter(Boolean));
   const citados = new Map(); // nome padrão -> série
   linhas.forEach((l) => { if (l.contrapartePadrao && l.contraparteSerie && !usados.has(solvChave(l.contrapartePadrao))) citados.set(l.contrapartePadrao, l.contraparteSerie); });
