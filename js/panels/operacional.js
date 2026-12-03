@@ -1,7 +1,7 @@
 let opCarregando = false;
 const opState = {
   dossieClube: '', dossieCaso: 'todos',
-  sancoesBusca: '', sancoesSituacoes: [], sancoesSeries: [], sancoesTurmas: [], sancoesRecurso: false, sancoesRecorte: null, idsBusca: '', idsClubes: [], idsTipos: [], idsSituacoes: [], idsSortCol: '', idsSortDir: 'asc',
+  idsBusca: '', idsClubes: [], idsTipos: [], idsSituacoes: [], idsSortCol: '', idsSortDir: 'asc',
   julgBusca: '', julgPendencia: 'todas', julgRota: 'todas', julgProcesso: 'todos', julgClube: 'todos', julgRecorte: null
 };
 
@@ -109,7 +109,6 @@ function eventosLinhaTempo(clubRows) {
 }
 
 async function renderDossie() { await opLoad(); if (typeof garantirDadosTarefasCarregados === 'function') await garantirDadosTarefasCarregados(); const rows = opRows(); const clubes = Array.from(new Set(rows.map(r=>opVal(r.clube,'Sem clube')))).sort(compararCaso); if (!opState.dossieClube) opState.dossieClube = clubes[0] || 'Sem clube'; const casosDoClube = caseSummaries().filter(c=>c.clube===opState.dossieClube); if (opState.dossieCaso==='todos' || !casosDoClube.some(c=>c.caso===opState.dossieCaso)) opState.dossieCaso = casosDoClube[0]?.caso || 'todos'; const clubRows = rows.filter(r=>opVal(r.clube,'Sem clube')===opState.dossieClube && (opState.dossieCaso==='todos'||opCaso(r)===opState.dossieCaso)); const casos = casosDoClube.filter(c=>opState.dossieCaso==='todos'||c.caso===opState.dossieCaso); const abertas = casos.filter(c=>c.status!=='Finalizado'); const pendClube = clubRows.filter(r=>opResp(r)==='Clube').length; const pendAnresf = clubRows.filter(r=>opResp(r)==='ANRESF').length; const prazoCrit = casos.filter(c=>c.dias!==null && c.dias<=7 && c.status!=='Finalizado').length; const sancoes = clubRows.filter(r=>r.sancao).length; const eventos = eventosLinhaTempo(clubRows); document.querySelector('#dossie').innerHTML = `<div class="op-layout">${opHero('Dossiê clube','Dossiê do Clube','Casos, prazos, sanções, documentos e pendências do clube selecionado.','blue')}<div class="op-filter-grid"><label class="op-field wide"><span class="op-label">Clube</span><select id="dossie-clube">${clubes.map(c=>`<option ${c===opState.dossieClube?'selected':''}>${esc(c)}</option>`).join('')}</select></label><label class="op-field wide"><span class="op-label">Caso</span><select id="dossie-caso"><option value="todos" ${opState.dossieCaso==='todos'?'selected':''}>Todos os casos</option>${casosDoClube.map(c=>`<option value="${esc(c.caso)}" ${c.caso===opState.dossieCaso?'selected':''}>${esc(dossieCasoLabel(c))}</option>`).join('')}</select></label></div><div class="op-kpis">${opKpi('Total de casos',casos.length)}${opKpi('Em andamento',abertas.length,'blue')}${opKpi('Prazo crítico',prazoCrit,'red')}${opKpi('Com sanção',sancoes,'orange')}${opKpi('Pend. clube',pendClube,'orange')}${opKpi('Pend. ANRESF',pendAnresf,'purple')}</div><div class="op-grid"><section class="op-card"><div class="op-card-head"><div><h3>Resumo regulatório</h3><p class="op-muted">Situação geral do clube</p></div></div><div class="op-card-body op-list"><div class="op-item"><div class="op-meta"><div><span>Série</span><strong>${esc(opMost(clubRows,'serie','—'))}</strong></div><div><span>Processos</span><strong>${casos.length}</strong></div><div><span>Situação</span><strong>${abertas.length?'Em andamento':'Finalizado'}</strong></div><div><span>Última movimentação</span><strong>${esc(opUltimo(clubRows).dataEntrega||opUltimo(clubRows).dataEnvio||opUltimo(clubRows).dataDecisao||'Não informado')}</strong></div><div><span>Próximo prazo</span><strong>${esc(casos.find(c=>c.prazo)?.prazo||'Não informado')}</strong></div><div><span>Sanção relevante</span><strong>${esc(clubRows.filter(r=>r.sancao).slice(-1)[0]?.sancao||'Não informado')}</strong></div></div></div></div></section><section class="op-card"><div class="op-card-head"><div><h3>Linha do tempo consolidada</h3><p class="op-muted">Etapas e tarefas do clube</p></div></div><div class="op-card-body op-timeline">${eventos.length?eventos.map(ev=>`<div class="op-time"><b>${esc(ev.data)}</b><span>${esc(ev.titulo)} · ${esc(opCasoTitulo(ev.caso))}</span>${ev.doc?`<a class="op-time-doc" href="${esc(ev.doc)}" target="_blank" rel="noopener" title="Abrir ${esc(ev.docLabel)}">${esc(ev.docLabel)}</a>`:''}</div>`).join(''):'<div class="op-empty">Sem eventos identificados.</div>'}</div></section></div>${typeof resumoBlocosDossie === 'function' ? resumoBlocosDossie(opState.dossieClube, opState.dossieCaso) : ''}${opTable(casos,['ID','Caso','Origem','Etapa atual','Status','Prazo final','Envio','Documento','Sanção'],c=>`<tr data-caso="${esc(c.caso)}"><td>${esc(documento(c.atual))}</td><td>${esc(opCasoTitulo(c.caso))}</td><td>${esc(c.origem)}</td><td>${esc(opVal(c.atual.etapa))}</td><td>${opStatusPill(c.atual.statusEtapa||c.status)}</td><td>${esc(opVal(c.atual.prazoFinal))}</td><td>${esc(opVal(c.atual.enviadaEm || c.atual.dataEntrega))}</td><td>${opDoc(c.atual)}</td><td>${esc(opVal(c.sancao))}</td></tr>`)}<section class="op-card"><div class="op-card-head"><div><h3>Pendências</h3><p class="op-muted">Clube, ANRESF e prazos críticos</p></div></div><div class="op-card-body op-list">${clubRows.filter(r=>!isFinalizada(r)).slice(0,8).map(r=>`<div class="op-item"><h4>${esc(opVal(r.etapa))}</h4><p>${esc(opCasoTitulo(opCaso(r)))} · ${esc(opResp(r))} · ${esc(opPrazoTxt(r))}</p></div>`).join('')||'<div class="op-empty">Sem pendências abertas.</div>'}</div></section></div>`; bindOps(); }
-
 
 function serieSancao(nomeEtapa) { const n = normStatus(nomeEtapa); if (n.includes('pss')) return 'PSS'; if (n.includes('pso')) return 'PSO'; return null; }
 function ehAutoInfracao(nomeEtapa) { return normStatus(nomeEtapa).includes('auto-de-infracao') || normStatus(nomeEtapa).includes('auto-infracao'); }
@@ -345,26 +344,6 @@ function sancTurmaLabel(p) {
   return doRelator || 'Sem turma';
 }
 
-// Contagem por dimensão (clube/origem/série/turma), do maior para o menor.
-function sancContagem(rows, keyFn) {
-  const m = new Map();
-  rows.forEach((p) => { const k = keyFn(p) || '—'; m.set(k, (m.get(k) || 0) + 1); });
-  return Array.from(m.entries()).sort((a, b) => (b[1] - a[1]) || compararCaso(a[0], b[0]));
-}
-
-function sancSituacaoCls(sit) {
-  return { aplicada: 'green', 'aguardando-decisao': 'orange', 'aguardando-julgamento': 'blue' }[sit] || 'neutral';
-}
-function sancProcessoCls(s) { return s === 'PSS' ? 'blue' : s === 'PSO' ? 'purple' : 'orange'; }
-
-function sancFiltroAceita(p) {
-  // Multi-seleção: OR dentro de cada campo, AND entre campos (igual ao Controle de IDs).
-  if (opState.sancoesSituacoes.length && !opState.sancoesSituacoes.includes(p.situacao)) return false;
-  if (opState.sancoesSeries.length && !opState.sancoesSeries.includes(opVal(p.serie, '—'))) return false;
-  if (opState.sancoesTurmas.length && !opState.sancoesTurmas.includes(sancTurmaLabel(p))) return false;
-  if (opState.sancoesRecurso && !p.recurso) return false;
-  return true;
-}
 // Uma sanção com "+" significa VÁRIAS sanções (ex.: "Advertência + Multa
 // prospectiva" = duas sanções). Divide o texto em partes individuais.
 function sancPartes(texto) {
@@ -407,67 +386,6 @@ function sancContagemAplicadas(rows) {
   rows.forEach((p) => sancListaAplicadas(p).forEach((s) => m.set(s, (m.get(s) || 0) + 1)));
   return Array.from(m.entries()).sort((a, b) => (b[1] - a[1]) || compararCaso(a[0], b[0]));
 }
-// Menu de seleção múltipla das Sanções (mesma estética/UX do Controle de IDs).
-function sancMultiSelect(id, opcoes, selecionados, rotuloTodos) {
-  const resumo = selecionados.length === 0 ? rotuloTodos
-    : selecionados.length === 1 ? (opcoes.find(([v]) => v === selecionados[0])?.[1] || selecionados[0])
-      : `${selecionados.length} selecionados`;
-  return `<details class="op-multi" data-sanc-multi="${esc(id)}"><summary>${esc(resumo)}</summary><div class="op-multi-menu">${opcoes.map(([v, label]) => `<label><input type="checkbox" value="${esc(v)}" ${selecionados.includes(v) ? 'checked' : ''}><span>${esc(label)}</span></label>`).join('')}<div class="op-multi-actions"><button type="button" class="op-multi-clear">Limpar</button><button type="button" class="op-multi-apply">Aplicar</button></div></div></details>`;
-}
-
-// Recorte por dimensão (clicando numa barra de distribuição).
-function sancRecorteAceita(p) {
-  const r = opState.sancoesRecorte;
-  if (!r) return true;
-  if (r.dim === 'clube') return (p.clube || '—') === r.val;
-  if (r.dim === 'origem') return (p.origem || '—') === r.val;
-  if (r.dim === 'serie') return (p.serie || '—') === r.val;
-  if (r.dim === 'turma') return sancTurmaLabel(p) === r.val;
-  if (r.dim === 'sancao') return sancListaAplicadas(p).includes(r.val);
-  if (r.dim === 'relator') return sancRelatorLabel(p) === r.val;
-  return true;
-}
-// Relator do processo (fallback quando não há Despacho do Relator).
-function sancRelatorLabel(p) { return (p.relator && String(p.relator).trim()) ? String(p.relator).trim() : 'Sem relator'; }
-// Contagem de casos por relator, com as turmas associadas.
-function sancContagemRelator(rows) {
-  const m = new Map();
-  rows.forEach((p) => {
-    const rel = sancRelatorLabel(p);
-    if (!m.has(rel)) m.set(rel, { n: 0, turmas: new Set() });
-    const e = m.get(rel); e.n += 1;
-    const t = sancTurmaLabel(p); if (t && t !== 'Sem turma') e.turmas.add(t);
-  });
-  return Array.from(m.entries())
-    .map(([rel, e]) => ({ rel, n: e.n, turmas: Array.from(e.turmas) }))
-    .sort((a, b) => (b.n - a.n) || compararCaso(a.rel, b.rel));
-}
-function sancBreakdownRelator(rows, cor) {
-  const entries = sancContagemRelator(rows);
-  const max = entries.reduce((mx, e) => Math.max(mx, e.n), 0);
-  const corpo = entries.length
-    ? entries.map((e) => {
-      const turmaTxt = e.turmas.length === 0 ? '' : e.turmas.length === 1 ? ` · ${e.turmas[0]}` : ` · ${e.turmas.length} turmas`;
-      return sancBar('relator', e.rel + turmaTxt, e.n, max, cor, e.rel);
-    }).join('')
-    : '<div class="op-empty">Sem dados.</div>';
-  return `<section class="op-card sanc-bd"><div class="op-card-head"><div><h3>Casos por relator</h3></div></div><div class="op-card-body sanc-bars">${corpo}</div></section>`;
-}
-
-const SANC_PRIORIDADE = { aplicada: 0, 'aguardando-decisao': 1, 'aguardando-julgamento': 2, 'sem-sancao-final': 3, 'sem-sancao': 4 };
-
-function sancFiltroVazio() {
-  return !opState.sancoesSituacoes.length && !opState.sancoesSeries.length && !opState.sancoesTurmas.length && !opState.sancoesRecurso;
-}
-// KPI clicável: 'todos' limpa os filtros; 'recurso' alterna o recorte de recurso;
-// os demais alternam a situação na multi-seleção.
-function sancKpi(label, value, tipo, cls) {
-  let ativo = '';
-  if (tipo === 'todos') ativo = sancFiltroVazio() ? ' ativo' : '';
-  else if (tipo === 'recurso') ativo = opState.sancoesRecurso ? ' ativo' : '';
-  else ativo = opState.sancoesSituacoes.includes(tipo) ? ' ativo' : '';
-  return `<button type="button" class="op-kpi op-kpi-btn ${cls}${ativo}" data-sanc-kpi="${esc(tipo)}"><strong>${esc(value)}</strong><span>${esc(label)}</span></button>`;
-}
 
 function sancBar(dim, label, value, max, cor, val) {
   // Largura mínima só para valores positivos: zero fica sem preenchimento.
@@ -480,14 +398,6 @@ function sancBar(dim, label, value, max, cor, val) {
     <span class="sanc-bar-track"><span class="sanc-bar-fill ${cor}" style="width:${w}%"></span></span>
     <span class="sanc-bar-num">${value}</span>
   </button>`;
-}
-
-function sancBreakdown(titulo, dim, entries, cor) {
-  const max = entries.reduce((m, [, v]) => Math.max(m, v), 0);
-  const corpo = entries.length
-    ? entries.map(([label, value]) => sancBar(dim, label, value, max, cor)).join('')
-    : '<div class="op-empty">Sem dados.</div>';
-  return `<section class="op-card sanc-bd"><div class="op-card-head"><div><h3>${esc(titulo)}</h3></div></div><div class="op-card-body sanc-bars">${corpo}</div></section>`;
 }
 
 // Célula "Sanção" da tabela: sanções aplicadas viram pílulas verdes (uma por
@@ -511,22 +421,13 @@ function sancSancaoDecisaoCelula(p) {
   return '—';
 }
 
-// Uma linha da tabela de Processos sancionadores (clique abre o caso no Fluxograma).
-function sancLinhaTabela(p) {
-  return `<tr data-caso="${esc(p.caso)}"><td>${esc(p.clube)}</td><td>${esc(opCasoTitulo(p.caso))}</td><td>${esc(p.origem)}</td><td>${esc(opVal(p.serie, '—'))}</td><td>${opPill(p.processoLabel, sancProcessoCls(p.processo))}</td><td>${opPill(p.situacaoLabel, sancSituacaoCls(p.situacao))}</td><td>${sancSancaoCelula(p)}</td><td>${esc(sancTurmaLabel(p))}</td><td>${esc(opVal(p.relator))}</td><td>${esc(p.recursoLabel || '—')}</td></tr>`;
-}
+// A página Casos › Sanções fica em js/panels/sancoes.js (renderSancoesPagina).
+// As funções acima continuam servindo ao Panorama, ao Processos, ao Resumo do
+// caso e aos Julgamentos.
+// Ela carrega depois deste arquivo; ao abrir o sistema já nesta página, ela
+// mesma se desenha quando carrega.
+async function renderSancoes() { return typeof renderSancoesPagina === 'function' ? renderSancoesPagina() : undefined; }
 
-// Processos sancionadores filtrados: processos (todos), base (busca+filtros) e
-// detalhe (base + recorte de barra, ordenado). Reaproveitado por render e export.
-function sancProcessosFiltrados() {
-  const processos = caseSummaries().flatMap(processosSancionadoresDoCaso);
-  const q = opState.sancoesBusca.toLowerCase();
-  const base = processos.filter((p) => (!q || [p.caso, p.clube, p.origem, p.serie, p.processo, p.processoLabel, p.sancaoPrevista, p.sancaoAplicada, (p.cumprimentoTexto || []).join(' '), p.relator, p.situacaoLabel].join(' ').toLowerCase().includes(q)) && sancFiltroAceita(p));
-  const detalhe = base.filter(sancRecorteAceita).sort((a, b) => (SANC_PRIORIDADE[a.situacao] - SANC_PRIORIDADE[b.situacao]) || compararCaso(a.caso, b.caso));
-  return { processos, base, detalhe };
-}
-
-const SANC_COLS = ['Clube', 'Caso', 'Origem', 'Série', 'Processo', 'Situação', 'Sanção', 'Turma', 'Relator', 'Recurso'];
 function sancTextoSancaoDecisao(p) {
   if (p.situacao === 'aplicada') return sancPartesEfetivas(p.sancaoAplicada).join(' + ') || opVal(p.sancaoAplicada, '—');
   if (p.situacao === 'sem-sancao-final') return `${String(p.sancaoAplicada || '').trim() || 'Sem sanção'} (decidido)`;
@@ -537,55 +438,6 @@ function sancTextoSancaoDecisao(p) {
 function sancTextoSancao(p) {
   const ordem = (p.cumprimentoTexto || []).length ? `Ordem de cumprimento: ${p.cumprimentoTexto.join(' + ')}` : '';
   return [sancTextoSancaoDecisao(p), ordem].filter((x) => x && x !== '—').join(' | ') || '—';
-}
-function sancLinhaExport(p) {
-  return [p.clube, opCasoTitulo(p.caso), p.origem, opVal(p.serie, '—'), p.processoLabel, p.situacaoLabel, sancTextoSancao(p), sancTurmaLabel(p), sancRelatorLabel(p), p.recursoLabel || 'Não'];
-}
-async function exportarSancoesExcel(botao) {
-  const txt = botao ? botao.textContent : ''; if (botao) { botao.disabled = true; botao.textContent = 'Gerando…'; }
-  try {
-    await opLoad();
-    const { detalhe } = sancProcessosFiltrados();
-    if (!detalhe.length) { window.alert('Não há sanções para exportar.'); return; }
-    const linhas = [SANC_COLS.slice(), ...detalhe.map(sancLinhaExport)];
-    const bytes = montarXlsx(linhas, 'Sanções');
-    baixarArquivo(bytes, `sancoes-anresf-${new Date().toISOString().slice(0, 10)}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  } catch (e) { console.error('Erro ao exportar sanções:', e); window.alert('Não foi possível gerar o Excel. Tente novamente.'); }
-  finally { if (botao) { botao.disabled = false; botao.textContent = txt; } }
-}
-
-async function renderSancoes() {
-  await opLoad();
-  const { processos, base, detalhe } = sancProcessosFiltrados();
-
-  const nAplicadas = processos.filter((p) => p.situacao === 'aplicada').length;
-  const nAgDecisao = processos.filter((p) => p.situacao === 'aguardando-decisao').length;
-  const nRecurso = processos.filter((p) => p.recurso).length;
-  const nRelatores = new Set(processos.map(sancRelatorLabel).filter((r) => r !== 'Sem relator')).size;
-
-  const breakdowns = `<div class="sanc-breakdowns">
-    ${sancBreakdownRelator(base, 'gold')}
-    ${sancBreakdown('Sanções por Turma/Presidência', 'turma', sancContagem(base, (p) => sancTurmaLabel(p)), 'blue')}
-    ${sancBreakdown('Sanções aplicadas', 'sancao', sancContagemAplicadas(base), 'green')}
-    ${sancBreakdown('Sanções por clube', 'clube', sancContagem(base, (p) => p.clube), 'red')}
-    ${sancBreakdown('Sanções por origem', 'origem', sancContagem(base, (p) => p.origem), 'purple')}
-  </div>`;
-
-  const r = opState.sancoesRecorte;
-  const recorteChip = r
-    ? `<div class="sanc-recorte"><span class="op-muted">Recorte ativo:</span> <span class="sanc-chip">${esc(r.val)} <button type="button" data-sanc-clear-recorte aria-label="Remover recorte">×</button></span></div>`
-    : '';
-
-  const situacaoOpts = [['aplicada', 'Sanção aplicada'], ['aguardando-decisao', 'Aguardando decisão'], ['sem-sancao-final', 'Decidido sem sanção'], ['sem-sancao', 'Sem sanção']];
-  const serieOpts = Array.from(new Set(processos.map((p) => opVal(p.serie, '—')))).sort(compararCaso).map((v) => [v, v]);
-  const turmaOpts = Array.from(new Set(processos.map((p) => sancTurmaLabel(p)))).sort(compararCaso).map((v) => [v, v]);
-  const grid = detalhe.length
-    ? opTable(detalhe, ['Clube', 'Caso', 'Origem', 'Série', 'Processo', 'Situação', 'Sanção', 'Turma', 'Relator', 'Recurso'], sancLinhaTabela)
-    : '<div class="op-empty">Nenhuma sanção encontrada para os filtros selecionados.</div>';
-
-  const exportBtn = `<button type="button" class="op-btn" data-sanc-export>Exportar Excel</button>`;
-  document.querySelector('#sancoes').innerHTML = `<div class="op-layout">${opHero('Sanções', 'Sanções e Julgamentos', 'Panorama das sanções por relator, turma, clube e origem. Clique numa barra para recortar e numa linha para abrir o caso.', 'red', exportBtn)}<div class="op-filter-grid"><label class="op-field wide"><span class="op-label">Busca</span><input id="sancoes-busca" value="${esc(opState.sancoesBusca)}" placeholder="Buscar clube, caso, série, relator ou sanção"></label><div class="op-field"><span class="op-label">Situação</span>${sancMultiSelect('situacoes', situacaoOpts, opState.sancoesSituacoes, 'Todas')}</div><div class="op-field"><span class="op-label">Série</span>${sancMultiSelect('series', serieOpts, opState.sancoesSeries, 'Todas')}</div><div class="op-field"><span class="op-label">Turma</span>${sancMultiSelect('turmas', turmaOpts, opState.sancoesTurmas, 'Todas')}</div></div><div class="op-kpis">${sancKpi('Sanções aplicadas', nAplicadas, 'aplicada', 'green')}${sancKpi('Aguardando decisão', nAgDecisao, 'aguardando-decisao', 'orange')}${sancKpi('Com recurso', nRecurso, 'recurso', 'purple')}${opKpi('Relatores', nRelatores, 'blue')}${sancKpi('Total de processos', processos.length, 'todos', '')}</div><div class="sanc-print">${breakdowns}<div class="sanc-detalhe-head"><h3>Processos sancionadores <span class="op-muted">${detalhe.length} de ${base.length}</span></h3>${recorteChip}</div>${grid}</div></div>`;
-  bindOps();
 }
 
 // Chave de unicidade do ID: mesma etapa (tipo) + mesmo ID.
@@ -886,16 +738,10 @@ async function exportarJulgamentosExcel(botao){
 
 // Alvo de impressão de cada painel operacional: a área de dados (tabela) — ou,
 // no painel Sanções (sem tabela), o dashboard de distribuição + cards.
-function opPrintTarget(id){ const sel = id==='sancoes' ? '#sancoes .sanc-print' : `#${id} .op-table-wrap`; return document.querySelector(sel); }
+function opPrintTarget(id){ const sel = id==='sancoes' ? '#sancoes .sx-print' : `#${id} .op-table-wrap`; return document.querySelector(sel); }
 function bindOps(){ document.querySelectorAll('[data-op-print]').forEach(b=>b.onclick=()=>{ const id=document.querySelector('.active-panel')?.id; imprimirSomente(opPrintTarget(id)); }); document.querySelectorAll('[data-caso]').forEach(el=>el.onclick=e=>{ if(e.target.closest('button,a')) return; opGoCaso(el.dataset.caso); }); document.querySelectorAll('[data-copy-id]').forEach(b=>b.onclick=()=>navigator.clipboard?.writeText(b.dataset.copyId||'')); const clear=document.querySelector('.active-panel [data-op-clear]'); if(clear) clear.onclick=()=>clearOperationalFilters(document.querySelector('.active-panel')?.id);
   document.querySelector('#dossie-clube')?.addEventListener('change',e=>{opState.dossieClube=e.target.value;opState.dossieCaso='todos';renderDossie();});
   document.querySelector('#dossie-caso')?.addEventListener('change',e=>{opState.dossieCaso=e.target.value;renderDossie();});
-  document.querySelector('#sancoes-busca')?.addEventListener('input',e=>{opState.sancoesBusca=e.target.value;renderSancoes();});
-  document.querySelectorAll('#sancoes [data-sanc-multi]').forEach(det=>{ const campo=det.dataset.sancMulti; const key='sancoes'+campo.charAt(0).toUpperCase()+campo.slice(1); det.querySelector('.op-multi-apply')?.addEventListener('click',()=>{ opState[key]=Array.from(det.querySelectorAll('input[type="checkbox"]:checked')).map(c=>c.value); renderSancoes(); }); det.querySelector('.op-multi-clear')?.addEventListener('click',()=>{ opState[key]=[]; renderSancoes(); }); });
-  document.querySelectorAll('#sancoes [data-sanc-kpi]').forEach(b=>b.onclick=()=>{ const t=b.dataset.sancKpi; if(t==='todos'){ Object.assign(opState,{sancoesSituacoes:[],sancoesSeries:[],sancoesTurmas:[],sancoesRecurso:false}); } else if(t==='recurso'){ opState.sancoesRecurso=!opState.sancoesRecurso; } else { const i=opState.sancoesSituacoes.indexOf(t); if(i>=0) opState.sancoesSituacoes.splice(i,1); else opState.sancoesSituacoes.push(t); } renderSancoes(); });
-  document.querySelectorAll('#sancoes [data-sanc-dim]').forEach(b=>b.onclick=()=>{ const dim=b.dataset.sancDim,val=b.dataset.sancVal; const r=opState.sancoesRecorte; opState.sancoesRecorte=(r&&r.dim===dim&&r.val===val)?null:{dim,val}; renderSancoes(); });
-  document.querySelector('#sancoes [data-sanc-clear-recorte]')?.addEventListener('click',()=>{ opState.sancoesRecorte=null; renderSancoes(); });
-  document.querySelector('#sancoes [data-sanc-export]')?.addEventListener('click',e=>exportarSancoesExcel(e.currentTarget));
   document.querySelector('#ids-busca')?.addEventListener('input',e=>{ idsAtualizarBusca(e.target); });
   document.querySelectorAll('#ids [data-ids-multi]').forEach(det=>{ const campo=det.dataset.idsMulti; const key='ids'+campo.charAt(0).toUpperCase()+campo.slice(1); det.querySelector('.op-multi-apply')?.addEventListener('click',()=>{ opState[key]=Array.from(det.querySelectorAll('input[type="checkbox"]:checked')).map(c=>c.value); renderIds(); }); det.querySelector('.op-multi-clear')?.addEventListener('click',()=>{ opState[key]=[]; renderIds(); }); });
   document.querySelectorAll('#ids .op-th-sort').forEach(th=>th.addEventListener('click',()=>{ const key=th.dataset.sort; if(opState.idsSortCol===key){ opState.idsSortDir=opState.idsSortDir==='asc'?'desc':'asc'; } else { opState.idsSortCol=key; opState.idsSortDir='asc'; } renderIds(); }));
@@ -906,7 +752,7 @@ function bindOps(){ document.querySelectorAll('[data-op-print]').forEach(b=>b.on
 
 function clearOperationalFilters(id) {
   if (id === 'dossie') { opState.dossieClube = ''; opState.dossieCaso = 'todos'; }
-  if (id === 'sancoes') Object.assign(opState, { sancoesBusca: '', sancoesSituacoes: [], sancoesSeries: [], sancoesTurmas: [], sancoesRecurso: false, sancoesRecorte: null });
+  if (id === 'sancoes' && typeof sxLimparFiltros === 'function') sxLimparFiltros();
   if (id === 'ids') Object.assign(opState, { idsBusca: '', idsClubes: [], idsTipos: [], idsSituacoes: [], idsSortCol: '', idsSortDir: 'asc' });
   if (id === 'julgamentos') Object.assign(opState, { julgBusca: '', julgPendencia: 'todas', julgRota: 'todas', julgProcesso: 'todos', julgClube: 'todos', julgRecorte: null });
   renderOperationalPanel(id);
