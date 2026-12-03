@@ -27,13 +27,17 @@ function xlsxEscape(texto) {
     .replace(/'/g, '&apos;');
 }
 
-// linhas: array de arrays de strings (linha 0 = cabeçalho).
+// linhas: array de arrays de strings (linha 0 = cabeçalho). Para a célula sair
+// como número de verdade (soma e ordena no Excel), passe { n: 1234.5 } no
+// lugar do texto; ela sai com separador de milhar e duas casas. Contagens
+// (sem casas decimais): { n: 12, inteiro: true }.
 function montarPlanilhaXml(linhas) {
   const partes = linhas.map((celulas, i) => {
     const r = i + 1;
     const estilo = i === 0 ? ' s="1"' : '';
     const cols = celulas.map((valorCelula, c) => {
       const ref = `${xlsxColLetra(c)}${r}`;
+      if (i > 0 && valorCelula && typeof valorCelula === 'object' && typeof valorCelula.n === 'number' && Number.isFinite(valorCelula.n)) return `<c r="${ref}" s="${valorCelula.inteiro ? 3 : 2}"><v>${valorCelula.n}</v></c>`;
       const texto = valorCelula === null || valorCelula === undefined ? '' : String(valorCelula);
       if (texto === '') return `<c r="${ref}"${estilo}/>`;
       return `<c r="${ref}"${estilo} t="inlineStr"><is><t xml:space="preserve">${xlsxEscape(texto)}</t></is></c>`;
@@ -94,8 +98,10 @@ function montarXlsx(abasOuLinhas, nomeAba = 'Dados') {
     + `<fills count="1"><fill><patternFill patternType="none"/></fill></fills>`
     + `<borders count="1"><border/></borders>`
     + `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>`
-    + `<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>`
-    + `<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>`
+    + `<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>`
+    + `<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>`
+    + `<xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`
+    + `<xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>`
     + `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>`
     + `</styleSheet>`;
 
