@@ -1,7 +1,7 @@
 /* Grupo "Solvência": Panorama, Cruzamento A × B e Base de dados.
    A moldura reaproveita os blocos .op-* (operacional.css) e as janelas .ind-*
    (indicadores.css); aqui ficam as cores dos painéis e o miolo .sv. */
-#solv-panorama,#solv-cruzamento,#solv-base{--bg:#F5F3EE;--surface:#FFFFFF;--border:#E2DDD6;--border2:#CCC8C0;--text:#1C1A16;--dim:#7A7268;--xdim:#B0AA9F;--gold:#9A7A14;--gold-bg:#FBF5E0;--gold-bd:#DDD090;--orange:#C24A18;--orange-bg:#FEF0E8;--orange-bd:#EEBB99;--red:#B01A1A;--red-bg:#FDEAEA;--red-bd:#E8AAAA;--green:#267028;--green-bg:#EAF7EA;--green-bd:#99D099;--blue:#1A4E8A;--blue-bg:#EAF1FB;--blue-bd:#99BBED;--purple:#5A3C9A;--purple-bg:#F0EAFB;--purple-bd:#C4AAEA;--shadow:0 16px 40px rgba(28,26,22,.07);color:var(--text)}
+#solv-panorama,#solv-cruzamento,#solv-elenco,#solv-base{--bg:#F5F3EE;--surface:#FFFFFF;--border:#E2DDD6;--border2:#CCC8C0;--text:#1C1A16;--dim:#7A7268;--xdim:#B0AA9F;--gold:#9A7A14;--gold-bg:#FBF5E0;--gold-bd:#DDD090;--orange:#C24A18;--orange-bg:#FEF0E8;--orange-bd:#EEBB99;--red:#B01A1A;--red-bg:#FDEAEA;--red-bd:#E8AAAA;--green:#267028;--green-bg:#EAF7EA;--green-bd:#99D099;--blue:#1A4E8A;--blue-bg:#EAF1FB;--blue-bd:#99BBED;--purple:#5A3C9A;--purple-bg:#F0EAFB;--purple-bd:#C4AAEA;--shadow:0 16px 40px rgba(28,26,22,.07);color:var(--text)}
 .sv{--bg:#F5F3EE;--sup:#fff;--borda:#E2DDD6;--borda2:#CCC8C0;--tx:#1C1A16;--dim:#7A7268;--ouro:#9A7A14;--ouro-bg:#FBF5E0;--c-publico:#f47230;--c-clubes:#00b894;--c-empregados:#257de0;--c-dev:#257de0;--c-cred:#f47230;--c-neutro:#A9A297;color:var(--tx);font:14px/1.45 "Geist",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;gap:18px}
 .sv *{box-sizing:border-box}
 .sv-abas{display:flex;flex-wrap:wrap;gap:10px}

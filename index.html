@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="css/busca-global.css?v=2026.12.03-6">
   <link rel="stylesheet" href="css/indicadores.css?v=2026.12.03-6">
   <link rel="stylesheet" href="css/solvencia.css?v=2026.12.03-6">
+  <link rel="stylesheet" href="css/pilares.css?v=2026.12.03-6">
   <link rel="stylesheet" href="css/armazenamento.css?v=2026.12.03-6">
   <link rel="stylesheet" href="css/arrecadacao.css?v=2026.12.03-6">
   <link rel="stylesheet" href="css/listas.css?v=2026.12.03-6">
@@ -50,19 +51,10 @@
         <button type="button" class="nav-item" data-panel="ids" aria-controls="ids" aria-selected="false"><span class="ico" aria-hidden="true">#</span><span>Controle de IDs</span></button>
       </details>
 
-      <details class="nav-group" data-nav-group="indicadores">
-        <summary class="nav-section"><span>Indicadores</span><span class="nav-group-seta" aria-hidden="true">⌄</span></summary>
-        <button type="button" class="nav-item" data-panel="ind-base" aria-controls="ind-base" aria-selected="false"><span class="ico" aria-hidden="true">▤</span><span>Base de dados</span></button>
-        <button type="button" class="nav-item" data-panel="ind-resultado" aria-controls="ind-resultado" aria-selected="false"><span class="ico" aria-hidden="true">±</span><span>Resultado da operação</span></button>
-        <button type="button" class="nav-item" data-panel="ind-elenco" aria-controls="ind-elenco" aria-selected="false"><span class="ico" aria-hidden="true">％</span><span>Custo com elenco</span></button>
-        <button type="button" class="nav-item" data-panel="ind-endividamento" aria-controls="ind-endividamento" aria-selected="false"><span class="ico" aria-hidden="true">⊘</span><span>Endividamento</span></button>
-      </details>
-
-      <details class="nav-group" data-nav-group="solvencia">
-        <summary class="nav-section"><span>Solvência</span><span class="nav-group-seta" aria-hidden="true">⌄</span></summary>
-        <button type="button" class="nav-item" data-panel="solv-panorama" aria-controls="solv-panorama" aria-selected="false"><span class="ico" aria-hidden="true">◉</span><span>Panorama</span></button>
-        <button type="button" class="nav-item" data-panel="solv-cruzamento" aria-controls="solv-cruzamento" aria-selected="false"><span class="ico" aria-hidden="true">⇄</span><span>Cruzamento A × B</span></button>
-        <button type="button" class="nav-item" data-panel="solv-base" aria-controls="solv-base" aria-selected="false"><span class="ico" aria-hidden="true">▤</span><span>Base de dados</span></button>
+      <details class="nav-group" data-nav-group="pilares">
+        <summary class="nav-section"><span>Pilares</span><span class="nav-group-seta" aria-hidden="true">⌄</span></summary>
+        <button type="button" class="nav-item" data-panel="solv-panorama" data-pilar="solvencia" aria-controls="solv-panorama" aria-selected="false"><span class="ico" aria-hidden="true">◉</span><span>Solvência</span></button>
+        <button type="button" class="nav-item" data-panel="ind-resultado" data-pilar="indicadores" aria-controls="ind-resultado" aria-selected="false"><span class="ico" aria-hidden="true">％</span><span>Indicadores</span></button>
       </details>
 
       <details class="nav-group" data-nav-group="administracao">
@@ -83,6 +75,8 @@
       <h1 class="topbar-title">Início</h1>
       <button type="button" class="topbar-busca" id="busca-global-abrir" aria-label="Buscar caso, etapa ou tarefa (Ctrl+K)"><span class="topbar-busca-texto">⌕&nbsp; Buscar caso, clube, etapa…</span><span class="gb-kbd">Ctrl K</span></button>
     </header>
+
+    <nav class="pilar-abas" id="pilar-abas" aria-label="Abas" hidden></nav>
 
     <section id="inicio" class="panel active-panel" tabindex="-1">
       <div class="inicio-layout">
@@ -152,6 +146,10 @@
 
     <section id="solv-cruzamento" class="panel" tabindex="-1">
       <div class="op-layout"><section class="op-card"><div class="op-card-body"><div class="op-empty">Carregando o cruzamento entre clubes...</div></div></section></div>
+    </section>
+
+    <section id="solv-elenco" class="panel" tabindex="-1">
+      <div class="op-layout"><section class="op-card"><div class="op-card-body"><div class="op-empty">Carregando o custo de elenco...</div></div></section></div>
     </section>
 
     <section id="solv-base" class="panel" tabindex="-1">
@@ -228,7 +226,9 @@
   <script src="js/panels/indicadores.js?v=2026.12.03-6"></script>
   <script src="js/panels/indicadores-base.js?v=2026.12.03-6"></script>
   <script src="js/solvencia.js?v=2026.12.03-6"></script>
+  <script src="js/solvencia-elenco.js?v=2026.12.03-6"></script>
   <script src="js/panels/solvencia.js?v=2026.12.03-6"></script>
+  <script src="js/panels/solvencia-elenco.js?v=2026.12.03-6"></script>
   <script src="js/panels/armazenamento.js?v=2026.12.03-6"></script>
   <script src="js/panels/arrecadacao.js?v=2026.12.03-6"></script>
   <script src="js/panels/listas.js?v=2026.12.03-6"></script>
@@ -236,5 +236,6 @@
   <script src="js/busca-global.js?v=2026.12.03-6"></script>
   <script src="js/auto-refresh.js?v=2026.12.03-6"></script>
   <script src="js/caso-visitado.js?v=2026.12.03-6"></script>
+  <script src="js/panels/pilares.js?v=2026.12.03-6"></script>
 </body>
 </html>

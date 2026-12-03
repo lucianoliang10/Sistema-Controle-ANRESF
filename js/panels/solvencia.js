@@ -1,11 +1,14 @@
-// Grupo "Solvência": Panorama, Cruzamento A × B e Base de dados.
+// Pilares › Solvência, em abas: Panorama, Cruzamento A × B, Custo de elenco
+// e Base de dados (a barra de abas está em js/panels/pilares.js).
 //
 // Os cálculos estão em js/solvencia.js. Aqui ficam o carregamento dos ciclos
-// (a lista vem primeiro; a base de cada ciclo só quando é escolhida), as três
-// telas e a importação da planilha, que é lida no próprio navegador.
+// (a lista vem primeiro; a base de cada ciclo só quando é escolhida), as
+// telas e a importação da planilha, que é lida no próprio navegador. A aba
+// Custo de elenco e a importação da folha estão em
+// js/panels/solvencia-elenco.js.
 
-const SOLV_PAINEIS = { 'solv-panorama': 'panorama', 'solv-cruzamento': 'cruzamento', 'solv-base': 'base' };
-const SOLV_TITULOS = { panorama: 'Panorama', cruzamento: 'Cruzamento A × B', base: 'Base de dados' };
+const SOLV_PAINEIS = { 'solv-panorama': 'panorama', 'solv-cruzamento': 'cruzamento', 'solv-elenco': 'elenco', 'solv-base': 'base' };
+const SOLV_TITULOS = { panorama: 'Panorama', cruzamento: 'Cruzamento A × B', elenco: 'Custo de elenco', base: 'Base de dados' };
 const SOLV_PARES_VISIVEIS = 30;
 const SOLV_MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -57,6 +60,7 @@ async function solvCarregarLista(forcar = false) {
       if (!resposta.ok || !dados) throw new Error((dados && dados.erro) || 'Não foi possível carregar os ciclos de solvência.');
       solvDados.erro = '';
       solvDados.semTabela = Boolean(dados.semTabela);
+      solvDados.semColunaElenco = Boolean(dados.semColunaElenco);
       solvDados.perfil = dados.perfil || (typeof perfilAtual === 'function' ? perfilAtual() : '');
       solvDados.ciclos = (Array.isArray(dados.ciclos) ? dados.ciclos : []).filter((c) => c && c.corte).sort((a, b) => String(a.corte).localeCompare(String(b.corte)));
     } catch (erro) {
@@ -105,7 +109,7 @@ function solvEstadoVazio(tipo) {
   if (!solvDados.carregado) corpo = 'Carregando os ciclos de solvência…';
   else if (solvDados.erro) corpo = `${solvEsc(solvDados.erro)} <button type="button" class="op-btn" data-sv-acao="recarregar">Tentar de novo</button>`;
   else if (solvDados.semTabela) corpo = '<strong>Falta criar a tabela da solvência no Supabase.</strong><br>Rode no SQL Editor o comando de criação da tabela <code>solvencia_ciclos</code> e recarregue esta página.';
-  else if (!solvDados.ciclos.length && tipo !== 'base') corpo = `<strong>Nenhum ciclo de solvência foi importado.</strong><br>${solvPodeImportar() ? 'Abra o painel <b>Base de dados</b> e use <b>Importar planilha</b> para carregar a base consolidada de um ciclo.' : 'Um administrador precisa importar a base consolidada no painel Base de dados.'}`;
+  else if (!solvDados.ciclos.length && tipo !== 'base') corpo = `<strong>Nenhum ciclo de solvência foi importado.</strong><br>${solvPodeImportar() ? 'Abra a aba <b>Base de dados</b> e use <b>Importar planilha</b> para carregar a base consolidada de um ciclo.' : 'Um administrador precisa importar a base consolidada na aba Base de dados.'}`;
   if (!corpo) return '';
   return `<div class="op-layout">${solvHero(tipo, '')}<section class="op-card"><div class="op-card-body"><div class="op-empty">${corpo}</div></div></section></div>`;
 }
@@ -317,6 +321,7 @@ function solvAbasExportCruzamento(visao = solvVisaoCruzamento()) {
 function solvExportar(tipo) {
   try {
     const corte = solvUI.ciclo;
+    if (tipo === 'elenco') { if (typeof solvElencoExportar === 'function') solvElencoExportar(); return; }
     if (tipo === 'panorama') {
       const p = solvVisaoPanorama();
       baixarArquivo(montarXlsx(solvLinhasExportPanorama(p), 'Clube a clube'), `solvencia-panorama-${corte}${p.temFiltro ? '-filtrado' : ''}.xlsx`, SOLV_MIME_XLSX);
@@ -344,9 +349,10 @@ function solvHtmlCiclos() {
       <td class="n forte" title="${solvEsc(solvReais(r.atraso))}">${solvCurto(r.atraso)}</td><td class="n" title="${solvEsc(solvReais(r.creditos))}">${solvCurto(r.creditos)}</td>
       <td><small>Empregados ${qtd('empregados')} · Poder público ${qtd('publico')} · Outros clubes ${qtd('clubes')} · Créditos ${qtd('creditos')}</small></td>
       <td><small>${c.importado_por ? `${solvEsc(c.importado_por)}<br>` : ''}${solvEsc(solvDataHora(c.importado_em))}${c.arquivo ? `<br>${solvEsc(c.arquivo)}` : ''}</small></td>
+      ${typeof solvElencoCelulaCiclo === 'function' ? solvElencoCelulaCiclo(c) : ''}
       <td class="sv-acoes"><button type="button" class="sv-chip" data-sv-acao="abrir-ciclo" data-corte="${solvEsc(c.corte)}">Ver panorama</button>${solvPodeImportar() ? `<button type="button" class="sv-chip sv-chip-perigo" data-sv-acao="excluir-ciclo" data-corte="${solvEsc(c.corte)}">Excluir</button>` : ''}</td></tr>`;
   }).join('');
-  return `<div class="sv-rolagem"><table class="sv-tbl sv-tbl-ciclos"><thead><tr><th>Data de corte</th><th class="n">Linhas</th><th class="n">Clubes</th><th class="n">Em atraso</th><th class="n">A receber</th><th>Linhas por tipo</th><th>Importada</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>`;
+  return `<div class="sv-rolagem"><table class="sv-tbl sv-tbl-ciclos"><thead><tr><th>Data de corte</th><th class="n">Linhas</th><th class="n">Clubes</th><th class="n">Em atraso</th><th class="n">A receber</th><th>Linhas por tipo</th><th>Importada</th>${typeof solvElencoCelulaCiclo === 'function' ? '<th>Folha e luvas</th>' : ''}<th></th></tr></thead><tbody>${linhas}</tbody></table></div>`;
 }
 
 function solvHtmlImportacao() {
@@ -409,7 +415,7 @@ function solvRenderBase(painel) {
   if (vazio) { painel.innerHTML = vazio; return; }
   const botao = solvPodeImportar() ? '<button type="button" class="op-btn ind-btn-primario" data-sv-acao="importar">Importar planilha</button>' : '';
   painel.innerHTML = `<div class="op-layout">
-    ${solvHero('base', 'As bases consolidadas dos ciclos de verificação. O regulamento tem três ciclos por ano, com data de corte em 28/02, 30/06 e 31/10; cada um é importado aqui e alimenta o Panorama e o Cruzamento.', botao)}
+    ${solvHero('base', 'As bases consolidadas dos ciclos de verificação. O regulamento tem três ciclos por ano, com data de corte em 28/02, 30/06 e 31/10; cada um é importado aqui e alimenta o Panorama e o Cruzamento. A folha e as luvas de cada ciclo alimentam a aba Custo de elenco.', botao)}
     ${solvAviso()}
     <div class="sv">
       <section class="sv-card"><h3>Ciclos importados</h3><p class="sv-sub">Do mais recente para o mais antigo. Importar de novo a planilha de uma data de corte substitui a base daquela data.</p>${solvHtmlCiclos()}</section>
@@ -417,9 +423,11 @@ function solvRenderBase(painel) {
         <p><b>Empregados, atletas e comissão técnica juntos.</b> A planilha separa "Atrasos – Empregados" de "Atrasos – Atletas e CT Ativos"; nos painéis os dois contam como dívida com empregados.</p>
         <p><b>Sem CPF e sem nome de empregado.</b> A planilha é lida no navegador de quem importa. O CPF não é lido, e cada empregado vira um número dentro do clube, que só serve para contar quantas pessoas têm valor em atraso.</p>
         <p><b>Nome do atleta só entre clubes.</b> Nas dívidas e nos créditos entre clubes o nome do atleta é guardado, porque é ele que permite pôr as duas declarações lado a lado.</p>
+        <p><b>Folha e luvas por clube.</b> A planilha de folha e luvas de atletas e comissão técnica é importada no ciclo a que pertence (coluna Folha e luvas) e alimenta a aba Custo de elenco. Fica só o total de cada clube: nome, CPF e código do atleta não são lidos.</p>
         <p><b>Nome padrão dos clubes.</b> As planilhas do 3º ciclo de 2026 em diante já trazem o nome padrão de cada clube. Nas anteriores, o sistema usa a planilha auxiliar, escolhida junto na importação.</p></section>
     </div>
     ${solvHtmlImportacao()}
+    ${typeof solvElencoHtmlImportacao === 'function' ? solvElencoHtmlImportacao() : ''}
   </div>`;
   if (typeof restaurarScrollPainel === 'function') restaurarScrollPainel('solv-base');
 }
@@ -495,6 +503,7 @@ function solvRender(painelId = solvPainelAtivo()) {
   const painel = tipo ? document.querySelector(`#${painelId}`) : null;
   if (!painel) return;
   if (tipo === 'base') { solvRenderBase(painel); return; }
+  if (tipo === 'elenco') { if (typeof solvRenderElenco === 'function') solvRenderElenco(painel); return; }
   const vazio = solvEstadoVazio(tipo);
   if (vazio) { painel.innerHTML = vazio; return; }
 
@@ -530,7 +539,7 @@ async function renderSolvencia(painelId) {
 }
 
 function solvIrParaPainel(painelId) {
-  const nav = document.querySelector(`.nav-item[data-panel="${painelId}"]`);
+  const nav = typeof pilarNavDoPainel === 'function' ? pilarNavDoPainel(painelId) : document.querySelector(`.nav-item[data-panel="${painelId}"]`);
   if (nav && typeof activatePanel === 'function') activatePanel(painelId, nav);
   renderSolvencia(painelId);
 }
@@ -541,6 +550,7 @@ function solvAoClicar(event, painel) {
   const redesenhar = () => solvRender(painel.id);
   const alvo = (sel) => event.target.closest(sel);
   const focar = (sel) => painel.querySelector(sel)?.focus();
+  if (typeof solvElencoClique === 'function' && solvElencoClique(event, painel)) return;
   let b = alvo('[data-sv-abrir]');
   if (b) { const id = b.dataset.svAbrir; solvUI.menu = solvUI.menu === id ? '' : id; redesenhar(); focar(`[data-sv-abrir="${id}"]`); return; }
   b = alvo('[data-sv-zerar]');
@@ -576,6 +586,7 @@ function solvAoClicar(event, painel) {
 
 function solvAoMudar(event, painel) {
   const el = event.target;
+  if (typeof solvElencoMudanca === 'function' && solvElencoMudanca(event, painel)) return;
   const redesenhar = () => solvRender(painel.id);
   if (el.matches('[data-sv-opcao]')) {
     const id = el.dataset.svOpcao; const valor = el.value;

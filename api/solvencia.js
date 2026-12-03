@@ -15,9 +15,18 @@
 // POST { acao: 'importar', corte, arquivo, formato, dados } → grava o ciclo,
 //        substituindo o da mesma data de corte; só administradores.
 // POST { acao: 'excluir', corte }      → apaga o ciclo; só administradores.
+// POST { acao: 'importar-elenco', corte, arquivo, elenco } → grava a folha e
+//        as luvas de atletas e comissão técnica do ciclo (coluna `elenco`,
+//        por clube, sem pessoas); só administradores. O ciclo já precisa ter
+//        a base consolidada importada.
+// POST { acao: 'excluir-elenco', corte } → apaga só a folha e as luvas.
+//
+// A coluna `elenco` (jsonb) é criada à mão no SQL Editor. Enquanto não
+// existir, a lista continua funcionando e a importação da folha avisa.
 
 const { verificarAutenticacao } = require('./_auth');
 const { montarUsuario } = require('./login');
+const { solvElencoConferir } = require('../js/solvencia-elenco.js');
 
 const TABELA = 'solvencia_ciclos';
 const VERSAO_DADOS = 1;
@@ -67,6 +76,12 @@ async function rest(caminho, opcoes = {}) {
 function faltaTabela(r) {
   const codigo = r.dados && r.dados.code;
   return !r.ok && (codigo === 'PGRST205' || codigo === '42P01' || (r.status === 404 && /solvencia_/.test(JSON.stringify(r.dados || ''))));
+}
+
+// A coluna `elenco` ainda não foi criada?
+function faltaColunaElenco(r) {
+  const d = r.dados || {};
+  return !r.ok && (d.code === '42703' || d.code === 'PGRST204') && /elenco/.test(JSON.stringify(d));
 }
 
 function erroSupabase(res, r, mensagem) {
@@ -128,12 +143,18 @@ async function listar(req, res, usuario) {
     if (!linha) return responder(res, 404, { erro: 'Não há base importada para esta data de corte.' });
     return responder(res, 200, { corte: linha.corte, dados: linha.dados });
   }
-  const r = await rest(`${TABELA}?select=corte,arquivo,resumo,importado_em,importado_por&order=corte.asc`);
+  // A folha e as luvas (por clube, pequenas) vêm junto da lista.
+  let r = await rest(`${TABELA}?select=corte,arquivo,resumo,importado_em,importado_por,elenco&order=corte.asc`);
+  let semColunaElenco = false;
+  if (faltaColunaElenco(r)) {
+    semColunaElenco = true;
+    r = await rest(`${TABELA}?select=corte,arquivo,resumo,importado_em,importado_por&order=corte.asc`);
+  }
   if (!r.ok) {
     if (faltaTabela(r)) return responder(res, 200, { ciclos: [], semTabela: true, perfil: usuario.perfil });
     return erroSupabase(res, r, 'Erro ao ler os ciclos de solvência.');
   }
-  return responder(res, 200, { ciclos: Array.isArray(r.dados) ? r.dados : [], perfil: usuario.perfil });
+  return responder(res, 200, { ciclos: Array.isArray(r.dados) ? r.dados : [], perfil: usuario.perfil, ...(semColunaElenco ? { semColunaElenco: true } : {}) });
 }
 
 // ---------- gravação ----------
@@ -157,6 +178,29 @@ async function importar(corpo, res, usuario) {
   return responder(res, 200, { sucesso: true, ciclo: semDados });
 }
 
+// Folha e luvas de um ciclo que já existe.
+async function gravarElenco(corpo, res, usuario, apagar) {
+  if (!corteValido(corpo.corte)) return responder(res, 400, { erro: 'corte inválido. Use AAAA-MM-DD.' });
+  let elenco = null;
+  if (!apagar) {
+    const conferido = solvElencoConferir(corpo.elenco, corpo.corte);
+    if (conferido.erro) return responder(res, 400, { erro: conferido.erro });
+    if (Buffer.byteLength(JSON.stringify(corpo.elenco), 'utf8') > MAX_BYTES) return responder(res, 413, { erro: 'A folha é grande demais para ser gravada.' });
+    elenco = {
+      ...corpo.elenco,
+      resumo: conferido.resumo,
+      arquivo: String(corpo.arquivo || '').slice(0, 200) || null,
+      importadoEm: new Date().toISOString(),
+      importadoPor: usuario.nome || usuario.email || null,
+    };
+  }
+  const r = await rest(`${TABELA}?corte=eq.${corpo.corte}&select=corte`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: { elenco } });
+  if (faltaColunaElenco(r)) return responder(res, 409, { erro: 'Falta criar a coluna "elenco" na tabela solvencia_ciclos do Supabase.', semColunaElenco: true });
+  if (!r.ok) return erroSupabase(res, r, apagar ? 'Erro ao apagar a folha do ciclo.' : 'Erro ao gravar a folha do ciclo.');
+  if (!Array.isArray(r.dados) || r.dados.length === 0) return responder(res, 404, { erro: 'Não há base importada para esta data de corte. Importe primeiro a planilha consolidada do ciclo.' });
+  return responder(res, 200, { sucesso: true, corte: corpo.corte, ...(elenco ? { resumo: elenco.resumo } : {}) });
+}
+
 async function excluir(corpo, res) {
   if (!corteValido(corpo.corte)) return responder(res, 400, { erro: 'corte inválido. Use AAAA-MM-DD.' });
   const r = await rest(`${TABELA}?corte=eq.${corpo.corte}&select=corte`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
@@ -175,9 +219,12 @@ module.exports = async function handler(req, res) {
     if (req.method !== 'POST') return responder(res, 405, { erro: 'Método não permitido. Use GET ou POST.' });
 
     const corpo = obterCorpo(req);
-    if (corpo.acao !== 'importar' && corpo.acao !== 'excluir') return responder(res, 400, { erro: 'acao inválida. Use "importar" ou "excluir".' });
+    const acoes = ['importar', 'excluir', 'importar-elenco', 'excluir-elenco'];
+    if (!acoes.includes(corpo.acao)) return responder(res, 400, { erro: 'acao inválida. Use "importar", "excluir", "importar-elenco" ou "excluir-elenco".' });
     if (usuario.perfil !== 'adm') return responder(res, 403, { erro: 'Só administradores podem importar ou excluir a base de solvência.' });
     if (corpo.acao === 'importar') return await importar(corpo, res, usuario);
+    if (corpo.acao === 'importar-elenco') return await gravarElenco(corpo, res, usuario, false);
+    if (corpo.acao === 'excluir-elenco') return await gravarElenco(corpo, res, usuario, true);
     return await excluir(corpo, res);
   } catch (erro) {
     return responder(res, 500, { erro: 'Erro interno ao processar a solvência.', detalhe: erro.message });

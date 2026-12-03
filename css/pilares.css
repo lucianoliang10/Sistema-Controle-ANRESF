@@ -1,0 +1,30 @@
+/* Menu "Pilares": barra de abas de Solvência e de Indicadores, logo abaixo do
+   título da página (js/panels/pilares.js). */
+.pilar-abas{display:flex;align-items:center;gap:14px;margin:-8px 0 20px;padding:0 0 12px;border-bottom:1px solid #E2DDD6;font-family:"Geist",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.pilar-abas[hidden]{display:none}
+.pilar-nome{font:700 10px/1 "Geist Mono",ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;color:#7A7268;flex:none}
+.pilar-lista{display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin;min-width:0}
+.pilar-aba{flex:none;height:36px;padding:0 16px;border:1px solid #E2DDD6;border-radius:999px;background:#fff;font:inherit;font-size:13.5px;font-weight:700;color:#5C564D;cursor:pointer;white-space:nowrap}
+.pilar-aba:hover{border-color:#CCC8C0;color:#1C1A16}
+.pilar-aba.ativa{background:#1C1A16;border-color:#1C1A16;color:#fff}
+.pilar-aba:focus-visible{outline:2px solid #9A7A14;outline-offset:2px}
+@media (max-width:640px){.pilar-abas{flex-direction:column;align-items:stretch;gap:8px}.pilar-lista{padding-bottom:4px}}
+@media print{.pilar-abas{display:none !important}}
+
+/* Solvência › Custo de elenco */
+.sv-kpis-elenco .sv-kpi small{line-height:1.45}
+.sv .sv-tbl-elenco{min-width:860px}
+.sv .sv-tbl-luvas{min-width:760px}
+.sv .sv-tbl-elenco-series{min-width:0}
+.sv-tbl-elenco .sv-pos{color:var(--dim);width:36px}
+.sv-tbl-elenco tbody th small{color:var(--dim);font-weight:600;margin-left:4px}
+.sv-tbl-elenco .sv-folha{width:10%;min-width:80px}
+.sv-tbl-elenco .sv-atraso{color:#B01A1A;font-weight:800}
+.sv-tbl-elenco tbody th small,.sv-tbl-luvas tbody th small{color:var(--dim);font-weight:600;margin-left:4px}
+.sv-tbl-luvas .sv-atraso{color:#B01A1A;font-weight:800}
+.sv-trilho-luvas{display:flex;gap:2px;background:#EFECE6}.sv-trilho-luvas i{border-radius:0}
+.sv-luvas-0{background:#A9A297}.sv-luvas-1{background:#257de0}.sv-luvas-2{background:#B01A1A}
+.sv-legenda{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dim)}.sv-legenda i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-left:8px}
+.sv-tbl-elenco tfoot th,.sv-tbl-elenco tfoot td,.sv-tbl-luvas tfoot th,.sv-tbl-luvas tfoot td{border-top:2px solid var(--borda2);font-weight:800;background:#FAF8F4}
+.sv-ordem{padding:8px 10px}
+.sv-fonte{margin:0;font-size:12.5px;color:var(--dim)}
