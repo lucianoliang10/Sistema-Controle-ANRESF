@@ -26,7 +26,15 @@ const SX_PERIODOS = [
 ];
 // Rótulo curto dos tipos, para as colunas estreitas.
 const SX_CURTO = { advertencia: 'Advert.', multa: 'Multa', transfer_ban: 'T. ban', exclusao_parfb: 'PARF-B', retencao_receitas: 'Retenção', deducao_pontos: 'Pontos' };
-const sxUI = { periodo: 'tudo', series: [], orgaos: [], tipos: [], situacoes: [], clubes: [], lista: '', kpi: '', cache: null };
+const sxUI = { periodo: 'tudo', series: [], orgaos: [], tipos: [], situacoes: [], clubes: [], relatorias: [], relAberto: '', lista: '', kpi: '', cache: null };
+
+// Chave da relatoria para o filtro: o nome do relator, ou o motivo de não
+// haver relator ("@pss_sumario", "@presidencia"...).
+function sxChaveRelatoria(r) { return !r ? '' : (r.tipo === 'relator' ? r.nome : `@${r.tipo}`); }
+function sxRotuloRelatoria(chave) {
+  if (!String(chave).startsWith('@')) return chave;
+  return SX_RELATORIA[chave.slice(1)] || chave;
+}
 
 // ---------- dados ----------
 
@@ -67,6 +75,7 @@ function sxProcessoNoRecorte(p, ui = sxUI) {
   if (!sxNoPeriodo(d ? d.ms : 0, ui)) return false;
   if (!sxTem(ui.series, p.serie || '—') || !sxTem(ui.clubes, p.clube)) return false;
   if (ui.orgaos.length && !(d && ui.orgaos.includes(d.orgao))) return false;
+  if (ui.relatorias.length && !ui.relatorias.includes(sxChaveRelatoria(p.relatoria))) return false;
   if (sxFiltraItem(ui) && !sxItensFiltrados(p.itens, ui).length) return false;
   return true;
 }
@@ -77,6 +86,7 @@ function sxDecisaoNoRecorte(d, ui = sxUI) {
   if (!sxNoPeriodo(d.ms, ui)) return false;
   if (!sxTem(ui.series, d.serie || '—') || !sxTem(ui.clubes, d.clube)) return false;
   if (ui.orgaos.length && !ui.orgaos.includes(d.orgao)) return false;
+  if (ui.relatorias.length && !ui.relatorias.includes(sxChaveRelatoria(d.relatoria))) return false;
   if (sxFiltraItem(ui)) return sxItensFiltrados(d.itens, ui).length > 0;
   return true;
 }
@@ -173,7 +183,7 @@ function sxFiltrosHtml(m) {
   const series = Array.from(new Set(m.processos.map((p) => p.serie || '—'))).sort(compararCaso);
   const orgaos = SX_ORGAOS.filter((o) => m.decisoes.some((d) => d.orgao === o));
   const clubes = Array.from(new Set(m.processos.map((p) => p.clube).filter(Boolean))).sort(compararCaso);
-  const algum = sxUI.periodo !== 'tudo' || sxUI.series.length || sxUI.orgaos.length || sxUI.tipos.length || sxUI.situacoes.length || sxUI.clubes.length;
+  const algum = sxUI.periodo !== 'tudo' || sxUI.series.length || sxUI.orgaos.length || sxUI.tipos.length || sxUI.situacoes.length || sxUI.clubes.length || sxUI.relatorias.length;
   const grupo = (rotulo, conteudo) => `<div class="sx-filtro"><span class="op-label">${rotulo}</span><div class="sx-chips">${conteudo}</div></div>`;
   return `<section class="op-card sx-filtros" aria-label="Filtros">
     ${grupo('Período', sxChips('periodo', SX_PERIODOS, sxUI.periodo, true))}
@@ -182,6 +192,7 @@ function sxFiltrosHtml(m) {
     ${grupo('Tipo de sanção', sxChips('tipos', SX_ORDEM_TIPOS.map((t) => [t, SX_TIPOS[t].rotulo]), sxUI.tipos))}
     ${grupo('Situação', sxChips('situacoes', SX_ORDEM_SITUACOES.map((s) => [s, SX_SITUACOES[s]]), sxUI.situacoes))}
     ${grupo('Clube', `${sxChips('clubes', sxUI.clubes.map((c) => [c, `${c} ×`]), sxUI.clubes)}<select class="sx-clube-add" data-sx-clube-add aria-label="Filtrar por clube"><option value="">${sxUI.clubes.length ? '+ outro clube' : 'Todos os clubes'}</option>${clubes.filter((c) => !sxUI.clubes.includes(c)).map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select>`)}
+    ${sxUI.relatorias.length ? grupo('Relatoria', sxChips('relatorias', sxUI.relatorias.map((r) => [r, `${sxRotuloRelatoria(r)} ×`]), sxUI.relatorias)) : ''}
     ${algum ? '<div class="sx-filtros-pe"><button type="button" class="op-btn" data-sx-acao="limpar">Limpar filtros</button></div>' : ''}
   </section>`;
 }
@@ -277,34 +288,56 @@ function sxQuemDecidiuHtml(m, recorte) {
   const celula = (o, t, n) => (n ? `<button type="button" class="sx-num" data-sx-orgao="${esc(o)}"${t ? ` data-sx-tipo="${t}"` : ''}>${n}</button>` : '<span class="sx-zero">—</span>');
   const tabela = orgaos.length ? `<div class="op-table-wrap"><table class="op-tbl sx-tbl-orgao"><thead><tr><th>Órgão</th><th class="n">Processos</th>${tiposUsados.map((t) => `<th class="n" title="${esc(SX_TIPOS[t].rotulo)}">${esc(SX_CURTO[t])}</th>`).join('')}<th class="n">Sem sanção</th></tr></thead><tbody>${orgaos.map((x) => `<tr><th scope="row"><button type="button" class="sx-link" data-sx-orgao="${esc(x.o)}">${esc(x.o)}</button></th><td class="n">${celula(x.o, '', x.ps.length)}</td>${tiposUsados.map((t) => `<td class="n">${celula(x.o, t, x.porTipo[t])}</td>`).join('')}<td class="n">${x.semSancao || '<span class="sx-zero">—</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="op-empty">Nenhuma decisão com os filtros atuais.</div>';
 
-  // Relatores: casos distintos por relator, com a turma dele.
-  const porRelator = new Map();
-  const semRelatoria = { pss_sumario: new Set(), presidencia: new Set(), sem_despacho: new Set() };
-  decididos.forEach((p) => {
+  // Relatores e sem relatoria: casos distintos de cada um. A lista ignora o
+  // filtro de relatoria, para dar para trocar de relator sem limpar.
+  const baseRel = m.processos.filter((p) => p.vigente && sxProcessoNoRecorte(p, { ...sxUI, relatorias: [] }));
+  const grupos = new Map(); // chave -> { chave, rotulo, sub, cls, processos }
+  baseRel.forEach((p) => {
     const r = p.relatoria;
-    if (r.tipo === 'relator') {
-      if (!porRelator.has(r.nome)) porRelator.set(r.nome, { casos: new Set(), turmas: new Map() });
-      const e = porRelator.get(r.nome);
-      e.casos.add(p.caso);
-      e.turmas.set(p.vigente.orgao, (e.turmas.get(p.vigente.orgao) || 0) + 1);
-    } else if (semRelatoria[r.tipo]) semRelatoria[r.tipo].add(p.caso);
+    if (!['relator', 'pss_sumario', 'presidencia', 'sem_despacho'].includes(r.tipo)) return;
+    const chave = sxChaveRelatoria(r);
+    if (!grupos.has(chave)) grupos.set(chave, { chave, rotulo: r.tipo === 'relator' ? r.nome : { pss_sumario: 'PSS sumário', presidencia: 'Presidência', sem_despacho: 'sem despacho do relator' }[r.tipo], sub: r.tipo === 'relator' ? sxTurmaDoRelator(r.nome) : '', cls: r.tipo === 'relator' ? 'relator' : 'neutro', processos: [] });
+    grupos.get(chave).processos.push(p);
   });
-  const relatores = Array.from(porRelator.entries()).map(([nome, e]) => ({ nome, n: e.casos.size, turma: sxTurmaDoRelator(nome) || Array.from(e.turmas.entries()).sort((a, b) => b[1] - a[1])[0][0] })).sort((a, b) => (b.n - a.n) || a.nome.localeCompare(b.nome, 'pt-BR'));
-  const max = Math.max(1, ...relatores.map((r) => r.n));
-  const barra = (rotulo, sub, n, cls) => `<div class="sx-rel ${cls}"><span class="sx-rel-nome">${esc(rotulo)}${sub ? ` <small>${esc(sub)}</small>` : ''}</span><span class="sx-rel-trilho"><i style="width:${(n / max) * 100}%"></i></span><b>${n}</b></div>`;
-  const semRel = [['pss_sumario', 'PSS sumário'], ['presidencia', 'Presidência'], ['sem_despacho', 'sem despacho do relator']].filter(([k]) => semRelatoria[k].size);
+  grupos.forEach((g) => {
+    g.casos = Array.from(new Set(g.processos.map((p) => p.caso)));
+    if (g.cls === 'relator' && !g.sub) g.sub = Array.from(g.processos.reduce((mapa, p) => mapa.set(p.vigente.orgao, (mapa.get(p.vigente.orgao) || 0) + 1), new Map()).entries()).sort((a, b) => b[1] - a[1])[0][0];
+  });
+  const ordenar = (lista) => lista.sort((a, b) => (b.casos.length - a.casos.length) || a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
+  const relatores = ordenar(Array.from(grupos.values()).filter((g) => g.cls === 'relator'));
+  const semRel = ordenar(Array.from(grupos.values()).filter((g) => g.cls === 'neutro'));
+  const max = Math.max(1, ...relatores.map((g) => g.casos.length));
+  // Os casos do grupo, da decisão mais recente para a mais antiga.
+  const listaDoGrupo = (g) => {
+    const porCaso = new Map();
+    g.processos.slice().sort((a, b) => b.vigente.ms - a.vigente.ms).forEach((p) => { if (!porCaso.has(p.caso)) porCaso.set(p.caso, []); porCaso.get(p.caso).push(p); });
+    const filtrando = sxUI.relatorias.length === 1 && sxUI.relatorias[0] === g.chave;
+    return `<div class="sx-rel-casos"><ul>${Array.from(porCaso.entries()).map(([caso, ps]) => `<li>
+        <button type="button" class="sx-link" data-caso="${esc(caso)}" title="Abrir o caso no Fluxograma">${esc(opCasoTitulo(caso))} · ${esc(ps[0].clube)}</button>
+        <small>${esc(ps.map((p) => `${sxIdCurto(p.vigente.row)} de ${sxDataBr(p.vigente)}`).join(' · '))}</small>
+        <span class="sx-rel-tags">${ps.flatMap((p) => p.itens.filter((it) => it.situacao)).map(sxEtiqueta).join('') || `<span class="sx-tag desfecho">${esc(SX_DESFECHOS[ps[0].vigente.desfecho] || 'Sem sanção')}</span>`}</span>
+      </li>`).join('')}</ul>
+      <button type="button" class="op-btn sx-rel-filtrar" data-sx-rel-filtro="${esc(g.chave)}">${filtrando ? 'Voltar a todas as decisões' : 'Mostrar só estas decisões na página'}</button></div>`;
+  };
+  const barra = (g, cls) => {
+    const aberto = sxUI.relAberto === g.chave;
+    const n = g.casos.length;
+    return `<div class="sx-rel-bloco${aberto ? ' aberto' : ''}"><button type="button" class="sx-rel ${cls}" data-sx-rel="${esc(g.chave)}" aria-expanded="${aberto}" title="Clique para ver os casos">
+        <span class="sx-rel-nome"><span class="sx-rel-seta" aria-hidden="true">${aberto ? '▾' : '▸'}</span>${esc(g.rotulo)}${g.sub ? ` <small>${esc(g.sub)}</small>` : ''}</span><span class="sx-rel-trilho"><i style="width:${(n / max) * 100}%"></i></span><b>${n}</b></button>${aberto ? listaDoGrupo(g) : ''}</div>`;
+  };
 
   // Aguardando distribuição: processos ainda sem decisão e sem distribuição.
   const aguardando = recorte.processosTodos.filter((p) => !p.vigente && p.relatoria.tipo === 'aguardando' && p.antigo.autoInfracao);
-  const semCadastro = recorte.processosTodos.filter((p) => p.relatoria.tipo === 'sem_cadastro');
+  // Relator não lançado: um caso uma vez só, mesmo com mais de um processo.
+  const semCadastro = Array.from(new Map(recorte.processosTodos.filter((p) => p.relatoria.tipo === 'sem_cadastro').map((p) => [p.caso, p])).values());
   return `<section class="op-card sx-quem"><div class="op-card-head"><div><h3>Quem decidiu</h3><p class="op-muted">Processos pela decisão em vigor. Clique num número para filtrar.</p></div></div>
     <div class="op-card-body">
       ${tabela}
       <div class="sx-relatores">
-        <h4>Relatores <small class="op-muted">casos relatados</small></h4>
-        ${relatores.map((r) => barra(r.nome, r.turma, r.n, 'relator')).join('') || '<p class="op-muted">Nenhum caso com relator no recorte.</p>'}
-        ${semRel.length ? `<h4>Sem relatoria <small class="op-muted">não é falha: o rito não tem relator</small></h4>${semRel.map(([k, rotulo]) => barra(rotulo, '', semRelatoria[k].size, 'neutro')).join('')}` : ''}
-        <p class="sx-aguardando"><b>${aguardando.length}</b> ${aguardando.length === 1 ? 'processo aguardando distribuição' : 'processos aguardando distribuição'} <small class="op-muted">(ainda sem decisão)</small></p>
+        <h4>Relatores <small class="op-muted">casos relatados. Clique num nome para ver os casos.</small></h4>
+        ${relatores.map((g) => barra(g, 'relator')).join('') || '<p class="op-muted">Nenhum caso com relator no recorte.</p>'}
+        ${semRel.length ? `<h4>Sem relatoria <small class="op-muted">não é falha: o rito não tem relator</small></h4>${semRel.map((g) => barra(g, 'neutro')).join('')}` : ''}
+        <p class="sx-aguardando"><b>${aguardando.length}</b> ${aguardando.length === 1 ? 'processo aguardando distribuição' : 'processos aguardando distribuição'} <small class="op-muted">(ainda sem decisão)</small>${aguardando.length ? `: ${aguardando.map((p) => `<button type="button" class="sx-link" data-caso="${esc(p.caso)}">${esc(opCasoTitulo(p.caso))} · ${esc(p.clube)}</button>`).join(', ')}` : ''}</p>
         ${semCadastro.length ? `<div class="sx-alerta" role="status"><b>Relator não lançado.</b> ${semCadastro.length === 1 ? 'Este caso tem' : 'Estes casos têm'} Despacho do Relator sem o nome do relator: ${semCadastro.map((p) => `<button type="button" class="sx-link" data-caso="${esc(p.caso)}">${esc(opCasoTitulo(p.caso))} · ${esc(p.clube)}</button>`).join(', ')}.</div>` : ''}
       </div>
     </div></section>`;
@@ -394,7 +427,7 @@ function sxLinhasExport(recorte = sxRecorte()) {
 
 function sxExportar() {
   try {
-    const algum = sxUI.periodo !== 'tudo' || sxUI.series.length || sxUI.orgaos.length || sxUI.tipos.length || sxUI.situacoes.length || sxUI.clubes.length;
+    const algum = sxUI.periodo !== 'tudo' || sxUI.series.length || sxUI.orgaos.length || sxUI.tipos.length || sxUI.situacoes.length || sxUI.clubes.length || sxUI.relatorias.length;
     const hoje = new Date();
     const dia = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
     baixarArquivo(montarXlsx(sxLinhasExport(), 'Decisões'), `sancoes-anresf${algum ? '-filtrado' : ''}-${dia}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -406,7 +439,7 @@ function sxExportar() {
 
 // ---------- eventos ----------
 
-function sxLimparFiltros() { Object.assign(sxUI, { periodo: 'tudo', series: [], orgaos: [], tipos: [], situacoes: [], clubes: [], lista: '', kpi: '' }); }
+function sxLimparFiltros() { Object.assign(sxUI, { periodo: 'tudo', series: [], orgaos: [], tipos: [], situacoes: [], clubes: [], relatorias: [], relAberto: '', lista: '', kpi: '' }); }
 
 function sxAlternar(lista, valor) { return lista.includes(valor) ? lista.filter((x) => x !== valor) : lista.concat([valor]); }
 
@@ -440,6 +473,21 @@ function sxAplicarKpi(k) {
       return redesenhar();
     }
     if (d.sxKpi) { sxAplicarKpi(d.sxKpi); return redesenhar(); }
+    // Linha de relator: abre ou fecha a lista de casos.
+    if (d.sxRel !== undefined) {
+      sxUI.relAberto = sxUI.relAberto === d.sxRel ? '' : d.sxRel;
+      redesenhar();
+      Array.from(painel.querySelectorAll('[data-sx-rel]')).find((x) => x.dataset.sxRel === d.sxRel)?.focus();
+      return;
+    }
+    // "Mostrar só estas decisões": filtra a página por aquela relatoria.
+    if (d.sxRelFiltro !== undefined) {
+      sxUI.relatorias = sxUI.relatorias.length === 1 && sxUI.relatorias[0] === d.sxRelFiltro ? [] : [d.sxRelFiltro];
+      sxUI.kpi = '';
+      redesenhar();
+      if (sxUI.relatorias.length) painel.querySelector('.sx-decisoes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
     if (d.sxLista !== undefined) { sxUI.lista = sxUI.lista === d.sxLista ? '' : d.sxLista; return redesenhar(); }
     // Número da tabela de órgãos: aquele órgão (e tipo, se a coluna for de um tipo).
     if (alvo.matches('.sx-num')) { sxUI.orgaos = [d.sxOrgao]; sxUI.tipos = d.sxTipo ? [d.sxTipo] : []; sxUI.kpi = ''; return redesenhar(); }
