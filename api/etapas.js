@@ -63,10 +63,12 @@ async function buscarCamposEtapas(supabaseUrl, headers, dadosFluxograma) {
     const dados = await resposta.json().catch(() => null);
     return resposta.ok && Array.isArray(dados) ? dados : null;
   };
-  // sancao_detalhe (sanção por categoria), arrecadacao e data_envio são
-  // colunas novas: enquanto não existirem no banco, busca sem elas para não
-  // perder turma e responsável.
-  const dados = (await buscar('id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio'))
+  // sancao_detalhe (sanção por categoria), arrecadacao, data_envio e as
+  // sanções estruturadas (sancoes, desfecho, sancoes_fonte) são colunas novas:
+  // enquanto não existirem no banco, busca sem elas para não perder turma e
+  // responsável.
+  const dados = (await buscar('id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio,sancoes,desfecho,sancoes_fonte'))
+    || (await buscar('id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio'))
     || (await buscar('id,turma,responsavel,sancao_detalhe,arrecadacao'))
     || (await buscar('id,turma,responsavel,sancao_detalhe'))
     || (await buscar('id,turma,responsavel'));
@@ -79,6 +81,9 @@ async function buscarCamposEtapas(supabaseUrl, headers, dadosFluxograma) {
     sancaoDetalhe: etapa.sancao_detalhe ?? null,
     arrecadacao: etapa.arrecadacao ?? null,
     enviadaEm: dataIsoParaBr(etapa.data_envio),
+    sancoes: Array.isArray(etapa.sancoes) ? etapa.sancoes : null,
+    desfecho: etapa.desfecho ?? null,
+    sancoesFonte: etapa.sancoes_fonte ?? null,
   }]));
 }
 
@@ -201,6 +206,9 @@ async function listarEtapas(req, res) {
         sancaoDetalhe: camposEtapa ? camposEtapa.sancaoDetalhe : (linha.sancaoDetalhe ?? linha.sancao_detalhe ?? null),
         arrecadacao: camposEtapa ? camposEtapa.arrecadacao : (linha.arrecadacao ?? null),
         enviadaEm: camposEtapa ? camposEtapa.enviadaEm : (linha.enviadaEm ?? null),
+        sancoes: camposEtapa ? camposEtapa.sancoes : null,
+        desfecho: camposEtapa ? camposEtapa.desfecho : null,
+        sancoesFonte: camposEtapa ? camposEtapa.sancoesFonte : null,
         denunciante: camposCaso ? camposCaso.denunciante : linha.denunciante,
         periodo: camposCaso ? camposCaso.periodo : linha.periodo,
         observacaoCaso: camposCaso ? camposCaso.observacao : linha.observacaoCaso,
@@ -378,11 +386,76 @@ async function excluirEtapa(corpo, res) {
   return responder(res, 200, { sucesso: true });
 }
 
-const { exigirAutenticacao } = require('./_auth');
+// ---- Sanções estruturadas (colunas sancoes, desfecho e sancoes_fonte) ----
+// Gravação em lote da leitura que js/sancao-estruturada.js faz do texto
+// `sancao`. Só administradores. Grava SÓ essas três colunas: o texto `sancao`
+// e o resto da etapa nunca são tocados. Mandar as três como null desfaz a
+// gravação daquela etapa (ela volta a ser lida do texto).
+const { sxItemValido, SX_DESFECHOS } = require('../js/sancao-estruturada.js');
+
+const SX_MAX_ETAPAS_POR_ENVIO = 200;
+const SX_MAX_ITENS = 12;
+const SX_MAX_FONTE = 8000;
+const SX_SIMULTANEOS = 6;
+
+// Confere um registro do lote. Devolve { erro } ou { id, payload }.
+function lerRegistroSancoes(reg, posicao) {
+  const onde = `Etapa ${posicao + 1} do lote`;
+  if (!reg || typeof reg !== 'object' || Array.isArray(reg)) return { erro: `${onde}: formato inválido.` };
+  const id = Number(reg.id);
+  if (!Number.isInteger(id) || id <= 0) return { erro: `${onde}: id inválido.` };
+  const desfazer = reg.sancoes === null && reg.desfecho === null && reg.sancoes_fonte === null;
+  if (desfazer) return { id, payload: { sancoes: null, desfecho: null, sancoes_fonte: null } };
+  if (!Array.isArray(reg.sancoes) || reg.sancoes.length > SX_MAX_ITENS || !reg.sancoes.every(sxItemValido)) return { erro: `${onde} (id ${id}): lista de sanções inválida. Os tipos aceitos são advertencia, multa, transfer_ban, exclusao_parfb, retencao_receitas e deducao_pontos.` };
+  if (reg.desfecho !== null && reg.desfecho !== undefined && !SX_DESFECHOS[reg.desfecho]) return { erro: `${onde} (id ${id}): desfecho inválido. Use arquivamento, indeferimento ou sem_sancao.` };
+  if (!reg.sancoes.length && !reg.desfecho) return { erro: `${onde} (id ${id}): sem sanção e sem desfecho não há o que gravar.` };
+  if (typeof reg.sancoes_fonte !== 'string' || !reg.sancoes_fonte || reg.sancoes_fonte.length > SX_MAX_FONTE) return { erro: `${onde} (id ${id}): falta o texto de origem (sancoes_fonte).` };
+  const sancoes = reg.sancoes.map((it) => ({ tipo: it.tipo, modalidade: it.modalidade, valor: it.valor ?? null, prazo: it.prazo || null, situacao: it.situacao || null }));
+  return { id, payload: { sancoes, desfecho: reg.desfecho || null, sancoes_fonte: reg.sancoes_fonte } };
+}
+
+async function gravarSancoesLote(corpo, res, usuario) {
+  if (!usuario || usuario.perfil !== 'adm') return responder(res, 403, { erro: 'Só administradores podem gravar as sanções estruturadas.' });
+  const lote = corpo.etapas;
+  if (!Array.isArray(lote) || !lote.length) return responder(res, 400, { erro: 'Envie a lista etapas com pelo menos uma etapa.' });
+  if (lote.length > SX_MAX_ETAPAS_POR_ENVIO) return responder(res, 400, { erro: `No máximo ${SX_MAX_ETAPAS_POR_ENVIO} etapas por envio.` });
+  const registros = [];
+  for (let i = 0; i < lote.length; i += 1) {
+    const r = lerRegistroSancoes(lote[i], i);
+    if (r.erro) return responder(res, 400, { erro: r.erro });
+    registros.push(r);
+  }
+  if (new Set(registros.map((r) => r.id)).size !== registros.length) return responder(res, 400, { erro: 'A mesma etapa aparece mais de uma vez no lote.' });
+
+  const { supabaseUrl } = getSupabaseConfig();
+  const headers = { ...getSupabaseHeaders(false), Prefer: 'return=representation' };
+  const falhas = [];
+  let gravadas = 0;
+  let semColunas = false;
+  const fila = registros.slice();
+  const trabalhar = async () => {
+    while (fila.length && !semColunas) {
+      const r = fila.shift();
+      const resposta = await fetch(`${supabaseUrl}/rest/v1/etapas?id=eq.${r.id}&select=id`, { method: 'PATCH', headers, body: JSON.stringify(r.payload) });
+      const dados = await resposta.json().catch(() => null);
+      if (resposta.ok && Array.isArray(dados) && dados.length) { gravadas += 1; continue; }
+      if (!resposta.ok && /sancoes|desfecho/.test(JSON.stringify(dados || ''))) { semColunas = true; continue; }
+      falhas.push({ id: r.id, erro: resposta.ok ? 'Etapa não encontrada.' : ((dados && (dados.message || dados.erro)) || `Erro ${resposta.status}`) });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(SX_SIMULTANEOS, registros.length) }, trabalhar));
+  if (semColunas) return responder(res, 409, { erro: 'Faltam as colunas sancoes, desfecho e sancoes_fonte na tabela etapas do Supabase. Rode o comando no SQL Editor e tente de novo.', semColunas: true, gravadas });
+  console.log(`[sancoes-lote] ${usuario.nome || usuario.email || 'usuário'} gravou ${gravadas} etapa(s); ${falhas.length} falha(s).`);
+  return responder(res, falhas.length ? 207 : 200, { sucesso: !falhas.length, gravadas, falhas });
+}
+
+const { verificarAutenticacao } = require('./_auth');
+const { montarUsuario } = require('./login');
 
 module.exports = async function handler(req, res) {
   try {
-    if (!(await exigirAutenticacao(req, res, responder))) return;
+    const user = await verificarAutenticacao(req);
+    if (!user) return responder(res, 401, { erro: 'Não autenticado. Faça login para continuar.' });
 
     if (req.method === 'GET') {
       return await listarEtapas(req, res);
@@ -396,9 +469,10 @@ module.exports = async function handler(req, res) {
 
     if (corpo.acao === 'editar') return await editarEtapa(corpo, res);
     if (corpo.acao === 'excluir') return await excluirEtapa(corpo, res);
+    if (corpo.acao === 'sancoes-lote') return await gravarSancoesLote(corpo, res, montarUsuario(user));
     if (corpo.acao === 'criar' || !corpo.acao) return await criarEtapa(corpo, res);
 
-    return responder(res, 400, { erro: 'acao inválida. Use "criar", "editar" ou "excluir".' });
+    return responder(res, 400, { erro: 'acao inválida. Use "criar", "editar", "excluir" ou "sancoes-lote".' });
   } catch (erro) {
     return responder(res, 500, {
       erro: 'Erro interno ao processar etapas.',

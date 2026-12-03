@@ -1,0 +1,116 @@
+/* Página Casos › Sanções (js/panels/sancoes.js). As cores vêm de #sancoes em
+   operacional.css; a moldura reaproveita os blocos .op-*. */
+
+/* filtros em chips */
+#sancoes .sx-filtros{display:grid;gap:10px;padding:14px 18px}
+#sancoes .sx-filtro{display:grid;grid-template-columns:120px minmax(0,1fr);align-items:center;gap:10px}
+#sancoes .sx-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#sancoes .sx-chip{height:30px;padding:0 12px;border:1px solid var(--border);border-radius:999px;background:#fff;font:inherit;font-size:12.5px;font-weight:700;color:var(--dim);cursor:pointer;white-space:nowrap}
+#sancoes .sx-chip:hover{border-color:var(--border2);color:var(--text)}
+#sancoes .sx-chip.ativo{background:var(--text);border-color:var(--text);color:#fff}
+#sancoes .sx-chip small{font-weight:600;opacity:.75}
+#sancoes .sx-clube-add{height:30px;border:1px dashed var(--border2);border-radius:999px;background:#fff;font:inherit;font-size:12.5px;padding:0 10px;color:var(--dim);max-width:240px}
+#sancoes .sx-filtros-pe{display:flex;justify-content:flex-end;border-top:1px solid var(--border);padding-top:10px}
+
+/* conferência */
+#sancoes .sx-conf{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px 14px;border:1px solid var(--border);border-radius:16px;background:#fff}
+#sancoes .sx-conf .op-label{margin-right:4px}
+#sancoes .sx-conf-num{border:1px solid transparent;border-radius:10px;background:none;padding:4px 8px;font:inherit;font-size:13.5px;color:var(--text);cursor:pointer}
+#sancoes .sx-conf-num b{font-size:16px;font-variant-numeric:tabular-nums}
+#sancoes .sx-conf-num:hover{background:#F6F3EC}
+#sancoes .sx-conf-num.ativo{background:var(--gold-bg);border-color:var(--gold-bd)}
+#sancoes .sx-conf-check{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:700;border-radius:999px;padding:4px 10px}
+#sancoes .sx-conf-check.ok{color:var(--green);background:var(--green-bg)}
+#sancoes .sx-conf-check.alerta{color:var(--orange);background:var(--orange-bg)}
+#sancoes .sx-lista-conf .op-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+
+/* indicadores */
+#sancoes .sx-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+#sancoes .sx-kpis .op-kpi small{line-height:1.45}
+
+/* duas colunas: por tipo e quem decidiu */
+#sancoes .sx-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+
+/* sanções por tipo e situação */
+#sancoes .sx-tipo-linha{display:grid;grid-template-columns:150px minmax(0,1fr) auto;grid-template-areas:"nome barra total" ". partes partes";gap:4px 12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)}
+#sancoes .sx-tipo-linha:last-of-type{border-bottom:0}
+#sancoes .sx-tipo-linha.ativo .sx-tipo-nome{color:var(--gold)}
+#sancoes .sx-tipo-nome{grid-area:nome;border:0;background:none;padding:0;font:inherit;font-weight:800;font-size:13.5px;color:var(--text);text-align:left;cursor:pointer}
+#sancoes .sx-tipo-barra{grid-area:barra;display:flex;gap:2px;height:22px;min-width:0}
+#sancoes .sx-seg{display:flex;align-items:center;justify-content:center;min-width:22px;border:0;padding:0;cursor:pointer;color:#fff;font:inherit;font-size:11.5px;font-weight:800}
+#sancoes .sx-seg:first-child{border-radius:6px 0 0 6px}
+#sancoes .sx-seg:last-child{border-radius:0 6px 6px 0}
+#sancoes .sx-seg:only-child{border-radius:6px}
+#sancoes .sx-seg.executada,#sancoes .sx-leg i.executada{background:#B42318}
+#sancoes .sx-seg.em_prazo,#sancoes .sx-leg i.em_prazo{background:#E0A100;color:#3B2A00}
+#sancoes .sx-seg.aplicada,#sancoes .sx-leg i.aplicada{background:#7D776C}
+#sancoes .sx-seg.cumprida,#sancoes .sx-leg i.cumprida{background:#9CCB9C;color:#173D17}
+#sancoes .sx-seg:hover{filter:brightness(.92)}
+#sancoes .sx-tipo-total{grid-area:total;white-space:nowrap;font-size:13px;text-align:right}
+#sancoes .sx-tipo-total b{font-size:16px;font-variant-numeric:tabular-nums}
+#sancoes .sx-tipo-total small,#sancoes .sx-tipo-partes{color:var(--dim);font-size:12px}
+#sancoes .sx-tipo-partes{grid-area:partes}
+#sancoes .sx-leg{display:flex;flex-wrap:wrap;gap:6px 16px;margin:12px 0 0;font-size:12px;color:var(--dim)}
+#sancoes .sx-leg span{display:inline-flex;align-items:center;gap:6px}
+#sancoes .sx-leg i{display:inline-block;width:12px;height:12px;border-radius:3px}
+#sancoes .sx-leg-sem{text-decoration:line-through}
+
+/* quem decidiu */
+#sancoes .sx-tbl-orgao{min-width:0}
+#sancoes .sx-tbl-orgao th,#sancoes .sx-tbl-orgao td{white-space:nowrap;padding:8px 8px}
+#sancoes .sx-tbl-orgao thead th{font-size:10px;letter-spacing:.03em;white-space:normal;line-height:1.2;vertical-align:bottom}
+#sancoes .sx-tbl-orgao tbody th{white-space:normal;min-width:90px}
+#sancoes .sx-tbl-orgao .n{text-align:right;font-variant-numeric:tabular-nums}
+#sancoes .sx-num{border:0;background:none;padding:2px 6px;border-radius:8px;font:inherit;font-weight:800;color:var(--text);cursor:pointer}
+#sancoes .sx-num:hover{background:var(--gold-bg)}
+#sancoes .sx-zero{color:var(--xdim)}
+#sancoes .sx-link{border:0;background:none;padding:0;font:inherit;font-weight:700;color:var(--blue);cursor:pointer;text-align:left}
+#sancoes .sx-link:hover{text-decoration:underline}
+#sancoes .sx-relatores{display:grid;gap:6px;margin-top:14px}
+#sancoes .sx-relatores h4{margin:8px 0 2px;font-size:13px;color:var(--text)}
+#sancoes .sx-rel{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 32px;gap:10px;align-items:center;font-size:13px}
+#sancoes .sx-rel-nome small{color:var(--dim);font-size:11.5px}
+#sancoes .sx-rel-trilho{display:block;height:9px;border-radius:5px;background:#F0EDE6;overflow:hidden}
+#sancoes .sx-rel-trilho i{display:block;height:100%;border-radius:5px}
+#sancoes .sx-rel.relator .sx-rel-trilho i{background:var(--gold)}
+#sancoes .sx-rel.neutro .sx-rel-trilho i{background:#B9B3A8}
+#sancoes .sx-rel.neutro{color:var(--dim)}
+#sancoes .sx-rel b{text-align:right;font-variant-numeric:tabular-nums}
+#sancoes .sx-aguardando{margin:8px 0 0;font-size:13px;color:var(--dim)}
+#sancoes .sx-aguardando b{color:var(--text)}
+#sancoes .sx-alerta{margin-top:8px;padding:10px 12px;border-radius:12px;background:#FFF6DD;border:1px solid #E6C766;color:#6B4A00;font-size:13px;line-height:1.5}
+
+/* lista de decisões */
+#sancoes .sx-tbl-dec{min-width:880px}
+#sancoes .sx-tbl-dec tbody tr{cursor:pointer}
+#sancoes .sx-tbl-dec tbody tr:hover>td{background:#FBFAF7}
+#sancoes .sx-tbl-dec td{vertical-align:top}
+#sancoes .sx-data{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:700}
+#sancoes .sx-clube small{display:block;color:var(--dim);font-size:12px;margin-top:2px}
+#sancoes .sx-tags{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+#sancoes .sx-tag{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:800;border:1px solid;white-space:nowrap}
+#sancoes .sx-tag.vigor{background:#F1EFEA;border-color:#CFCAC0;color:#3E3A33}
+#sancoes .sx-tag.exec{background:#FDECEA;border-color:#E8AAA4;color:#B42318}
+#sancoes .sx-tag.cond{background:#FFF6DD;border-color:#E6C766;color:#7A5400}
+#sancoes .sx-tag.cumprida{background:#EAF7EA;border-color:#99D099;color:#267028}
+#sancoes .sx-tag.sem{background:#fff;border-color:var(--border);color:var(--xdim);text-decoration:line-through}
+#sancoes .sx-tag.desfecho{background:#fff;border-color:var(--border2);color:var(--dim)}
+#sancoes .sx-ico{width:12px;height:12px;flex:none}
+#sancoes .sx-marca{font-size:11.5px;color:var(--dim);font-weight:700}
+#sancoes .sx-marca.recurso{color:var(--purple)}
+#sancoes .sx-marca.alerta{color:#8A5F00}
+#sancoes tr.substituida .sx-data,#sancoes tr.substituida .sx-ref{color:var(--xdim)}
+#sancoes .sx-ref{font-size:12.5px;color:var(--dim);min-width:180px}
+#sancoes .sx-doc{white-space:nowrap}
+#sancoes .sx-pdf{display:inline-block;border:1px solid var(--border);border-radius:8px;padding:3px 9px;font-size:12px;font-weight:800;color:var(--blue);text-decoration:none}
+#sancoes .sx-pdf:hover{background:var(--blue-bg)}
+#sancoes .sx-nota-amb{margin:0;font-size:12.5px;color:var(--dim)}
+
+@media (max-width:1180px){#sancoes .sx-grid{grid-template-columns:1fr}}
+@media (max-width:900px){#sancoes .sx-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){
+  #sancoes .sx-filtro{grid-template-columns:1fr;gap:4px}
+  #sancoes .sx-tipo-linha{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"nome total" "barra barra" "partes partes"}
+  #sancoes .sx-conf-check{margin-left:0}
+}
+@media print{#sancoes .sx-filtros,#sancoes .sx-lista-conf .op-btn{display:none !important}}

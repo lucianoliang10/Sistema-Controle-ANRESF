@@ -130,6 +130,7 @@ function lstRender() {
           <p class="lst-ajuda">Se for uma sanção válida, inclua na lista. Se for só uma grafia diferente, clique em <b>N etapas</b>, abra a etapa e corrija o texto.</p>` : '<div class="op-empty">Nada fora da lista.</div>'}</div>
       </section>
     </div>
+    ${typeof sxMigHtml === 'function' ? sxMigHtml() : ''}
   </div>`;
   if (typeof restaurarScrollPainel === 'function') restaurarScrollPainel('listas');
 }
