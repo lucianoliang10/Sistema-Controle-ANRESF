@@ -57,9 +57,9 @@
 
 /* quem decidiu */
 #sancoes .sx-tbl-orgao{min-width:0}
-#sancoes .sx-tbl-orgao th,#sancoes .sx-tbl-orgao td{white-space:nowrap;padding:8px 8px}
+#sancoes .sx-tbl-orgao th,#sancoes .sx-tbl-orgao td{white-space:nowrap;padding:8px 6px}
 #sancoes .sx-tbl-orgao thead th{font-size:10px;letter-spacing:.03em;white-space:normal;line-height:1.2;vertical-align:bottom}
-#sancoes .sx-tbl-orgao tbody th{white-space:normal;min-width:90px}
+#sancoes .sx-tbl-orgao tbody th{white-space:normal;min-width:76px}
 #sancoes .sx-tbl-orgao .n{text-align:right;font-variant-numeric:tabular-nums}
 #sancoes .sx-num{border:0;background:none;padding:2px 6px;border-radius:8px;font:inherit;font-weight:800;color:var(--text);cursor:pointer}
 #sancoes .sx-num:hover{background:var(--gold-bg)}
@@ -131,3 +131,17 @@
 #sancoes tr.sx-filho .sx-data{font-weight:600;color:var(--dim);padding-left:22px}
 #sancoes tr.sx-filho .sx-tags{border-left:3px solid var(--border2);padding-left:10px}
 #sancoes tr.sx-filho .sx-clube small{font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.03em;font-size:10.5px}
+
+/* lista por data: recurso e execução na própria linha */
+#sancoes .sx-papel{display:inline-block;margin-right:4px;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--purple)}
+#sancoes tr.sx-execucao .sx-papel,#sancoes tr.sx-cumprimento .sx-papel{color:var(--dim)}
+#sancoes .sx-vinculo{display:block;flex-basis:100%;margin-top:2px;border:0;background:none;padding:0;font:inherit;font-size:12px;font-weight:700;color:var(--blue);text-align:left;cursor:pointer}
+#sancoes .sx-vinculo:hover{text-decoration:underline}
+#sancoes tr.sx-foco>td{background:var(--gold-bg) !important;transition:background .4s}
+#sancoes .sx-decisoes .op-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+#sancoes .op-btn.ativo{background:var(--text);border-color:var(--text);color:#fff}
+#sancoes .sx-recursos{margin-top:14px}
+#sancoes .sx-recursos h4{margin:4px 0 6px;font-size:13px}
+#sancoes .sx-tbl-rec tbody th small{display:block;font-size:11px;font-weight:600}
+#sancoes .sx-decisoes .op-card-head .op-btn{white-space:nowrap;flex:none}
+#sancoes .sx-recursos h4 small{font-weight:600}

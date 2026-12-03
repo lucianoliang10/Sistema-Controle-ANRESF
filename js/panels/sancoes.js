@@ -29,14 +29,14 @@ const SX_PERIODOS = [
   ['90d', 'Últimos 90 dias'],
 ];
 // Rótulo curto dos tipos, para as colunas estreitas.
-const SX_CURTO = { advertencia: 'Advert.', multa: 'Multa', transfer_ban: 'T. ban', exclusao_parfb: 'PARF-B', retencao_receitas: 'Retenção', deducao_pontos: 'Pontos' };
+const SX_CURTO = { advertencia: 'Advert.', multa: 'Multa', transfer_ban: 'T. ban', exclusao_parfb: 'PARF-B', retencao_receitas: 'Ret.', deducao_pontos: 'Pontos' };
 // Situação como a página mostra: a condicional que o clube cumpriu fica sem
 // efeito no motor, mas aqui tem cor e filtro próprios.
 const SX_SIT_PAGINA = { executada: 'Executada', aplicada: 'Em vigor', em_prazo: 'Condicional em prazo', cumprida: 'Cumprida pelo clube', sem_efeito: 'Sem efeito' };
 const SX_ORDEM_SIT_PAGINA = Object.keys(SX_SIT_PAGINA);
 const SX_SIT_CONTAM = ['executada', 'aplicada', 'em_prazo', 'cumprida'];
 function sxSit(it) { return it && it.situacao === 'sem_efeito' && it.motivo === 'cumprimento' ? 'cumprida' : (it ? it.situacao : null); }
-const sxUI = { periodo: 'tudo', series: [], orgaos: [], tipos: [], situacoes: [], clubes: [], relatorias: [], relAberto: '', lista: '', kpi: '', cache: null };
+const sxUI = { periodo: 'tudo', series: [], orgaos: [], tipos: [], situacoes: [], clubes: [], relatorias: [], relAberto: '', lista: '', kpi: '', agrupar: false, foco: '', cache: null };
 
 // Chave da relatoria para o filtro: o nome do relator, ou o motivo de não
 // haver relator ("@pss_sumario", "@presidencia"...).
@@ -84,8 +84,12 @@ function sxProcessoNoRecorte(p, ui = sxUI) {
   const d = p.vigente;
   if (!sxNoPeriodo(d ? d.ms : 0, ui)) return false;
   if (!sxTem(ui.series, p.serie || '—') || !sxTem(ui.clubes, p.clube)) return false;
-  if (ui.orgaos.length && !(d && ui.orgaos.includes(d.orgao))) return false;
-  if (ui.relatorias.length && !ui.relatorias.includes(sxChaveRelatoria(p.relatoria))) return false;
+  // Órgão e relatoria: os da decisão de 1ª instância ou os de um recurso
+  // julgado no processo (com "Órgão: Plenário", os processos que o
+  // Plenário julgou).
+  const decisores = d ? [d, ...(d.recursos || [])] : [];
+  if (ui.orgaos.length && !decisores.some((x) => ui.orgaos.includes(x.orgao))) return false;
+  if (ui.relatorias.length && !decisores.some((x) => ui.relatorias.includes(sxChaveRelatoria(x.relatoria)))) return false;
   if (sxFiltraItem(ui) && !sxItensFiltrados(p.itens, ui).length) return false;
   return true;
 }
@@ -105,12 +109,34 @@ function sxDecisaoNoRecorte(d, ui = sxUI) {
   return true;
 }
 
-// Linhas principais da lista: as decisões de 1ª instância finalizadas.
+// Linhas principais da lista agrupada: as decisões de 1ª instância finalizadas.
 function sxDecisaoListavel(d) { return d.papel === 'primeira' && d.finalizada && !d.prevista; }
+// Recurso julgado, ordem expedida, Decisão da Presidência finalizada.
+function sxFilhoListavel(f) { return f.papel !== 'primeira' && !!f.alvo && (f.classe === 'ordem' ? !sxEhAguardando(f.row) : f.finalizada); }
+
+// Sanções que a linha da decisão mostra: as que ela aplicou (1ª instância),
+// como ficaram depois dela (recurso, cumprimento) ou as que executou.
+function sxItensDaLinha(d) {
+  if (d.papel === 'primeira' || d.papel === 'execucao') return d.itens.filter((it) => it.situacao);
+  return d.itensDepois || [];
+}
+
+// Decisão na lista por data: cada uma pela própria data, órgão e relatoria.
+function sxDecisaoPlanaNoRecorte(d, ui = sxUI) {
+  if (!sxTem(ui.series, d.serie || '—') || !sxTem(ui.clubes, d.clube)) return false;
+  if (!sxNoPeriodo(d.ms, ui)) return false;
+  if (ui.orgaos.length && !ui.orgaos.includes(d.orgao)) return false;
+  if (ui.relatorias.length && !ui.relatorias.includes(sxChaveRelatoria(d.relatoria))) return false;
+  if (sxFiltraItem(ui)) return sxItensFiltrados(sxItensDaLinha(d), ui).length > 0;
+  return true;
+}
+
+// "Ac. 052/2026", "Plenário 001/2026", "OC 004/2026".
+function sxIdLongo(row) { return row.id ? `${sxIdCurto({ ...row, id: '' })} ${String(row.id).trim()}` : sxIdCurto(row); }
 // Linhas filhas: recursos finalizados, ordens expedidas e decisões da
 // Presidência finalizadas que executam ou encerram a sanção.
 function sxFilhosListaveis(d) {
-  return (d.filhos || []).filter((f) => (f.classe === 'ordem' ? !sxEhAguardando(f.row) : f.finalizada))
+  return (d.filhos || []).filter(sxFilhoListavel)
     .sort((a, b) => (a.ms - b.ms) || (sxOrdem(a.row) - sxOrdem(b.row)));
 }
 
@@ -173,10 +199,10 @@ function sxEtiqueta(it) {
 // "Ac. 090 · 1ª Turma · Cesar Grafietti"; sem relator, o motivo, sem repetir
 // o órgão ("Dec. Pres. 012 · Presidência").
 function sxReferencia(d) {
-  const partes = [sxIdCurto(d.row)];
+  const partes = [sxIdLongo(d.row)];
   if (d.classe === 'ordem') return partes.join('');
   const r = d.relatoria || {};
-  if (d.orgao !== 'Turma não informada' || r.tipo !== 'pss_sumario') partes.push(d.orgao);
+  if ((d.orgao !== 'Turma não informada' || r.tipo !== 'pss_sumario') && !partes[0].startsWith(d.orgao)) partes.push(d.orgao);
   if (r.tipo === 'relator') partes.push(r.nome);
   else if (r.tipo === 'pss_sumario') partes.push('PSS sumário, sem relatoria');
   else if (r.tipo === 'nao_registrado') partes.push('relator não registrado');
@@ -237,8 +263,8 @@ function sxListaConferenciaHtml(recorte) {
   if (!sxUI.lista) return '';
   const linhas = {
     autos: { titulo: 'Autos de infração', itens: recorte.autos.map((a) => ({ caso: a.caso, clube: a.clube, etapa: a.row.etapa, data: a.row.dataEnvio || a.row.dataEtapa || '—', id: a.row.id, status: a.row.statusEtapa, doc: a.row.doc })) },
-    decisoes: { titulo: 'Decisões de 1ª instância finalizadas', itens: recorte.decisoesFinalizadas.map((d) => ({ caso: d.caso, clube: d.clube, etapa: d.row.etapa, data: sxDataBr(d), id: d.row.id, status: d.itens.length ? d.itens.map((it) => SX_TIPOS[it.tipo].rotulo).join(', ') : (SX_DESFECHOS[d.desfecho] || 'Sem texto'), doc: d.row.doc })) },
-    com: { titulo: 'Processos com sanção', itens: recorte.comSancao.map((p) => ({ caso: p.caso, clube: p.clube, etapa: `${p.rotulo} · ${p.vigente.row.etapa}`, data: sxDataBr(p.vigente), id: p.vigente.row.id, status: p.itens.map((it) => `${SX_TIPOS[it.tipo].rotulo} (${SX_SIT_PAGINA[sxSit(it)].toLowerCase()})`).join(', '), doc: p.vigente.row.doc })) },
+    decisoes: { titulo: 'Decisões', itens: recorte.decisoes.map((d) => ({ caso: d.caso, clube: d.clube, etapa: `${SX_PAPEIS[d.papel]} · ${d.row.etapa}`, data: sxDataBr(d), id: d.row.id, status: d.papel === 'primeira' ? (d.itens.length ? d.itens.map((it) => SX_TIPOS[it.tipo].rotulo).join(', ') : (SX_DESFECHOS[d.desfecho] || 'Sem texto')) : (d.efeito || '—'), doc: d.row.doc })) },
+    com: { titulo: 'Processos com sanção', itens: recorte.comSancao.map((p) => ({ caso: p.caso, clube: p.clube, etapa: `${p.rotulo} · ${p.vigente.row.etapa}`, data: sxDataBr(p.vigente), id: p.vigente.row.id, status: p.itens.map((it) => `${SX_TIPOS[it.tipo].rotulo} (${SX_SIT_PAGINA[sxSit(it)].toLowerCase()})`).join(', ') + (sxSeloRecurso(p.vigente) ? ` · ${sxSeloRecurso(p.vigente)}` : ''), doc: p.vigente.row.doc })) },
     sem: { titulo: 'Processos decididos sem sanção', itens: recorte.semSancao.map((p) => ({ caso: p.caso, clube: p.clube, etapa: `${p.rotulo} · ${p.vigente.row.etapa}`, data: sxDataBr(p.vigente), id: p.vigente.row.id, status: SX_DESFECHOS[p.vigente.desfecho] || (p.afastadaEmRecurso ? 'Sanção afastada em recurso' : (p.vigente.itens.length ? 'Sanções sem efeito' : 'Sem texto de sanção')), doc: p.vigente.row.doc })) },
   }[sxUI.lista];
   if (sxUI.lista === 'diferencas') {
@@ -312,9 +338,7 @@ function sxQuemDecidiuHtml(m, recorte) {
   // Decisões de cada relatoria (1ª instância e recurso). A lista ignora o
   // filtro de relatoria, para dar para trocar de relator sem limpar.
   const semRelFiltro = { ...sxUI, relatorias: [] };
-  const base = m.decisoes.filter((d) => sxDecisaoListavel(d) && sxDecisaoNoRecorte(d, semRelFiltro))
-    .flatMap((d) => [d, ...sxFilhosListaveis(d).filter((f) => f.papel === 'recurso')])
-    .filter((d) => sxNoPeriodo(d.ms) && (!sxUI.orgaos.length || sxUI.orgaos.includes(d.orgao)));
+  const base = sxDecisoesPlanas(m).filter((d) => (d.papel === 'primeira' || d.papel === 'recurso') && sxDecisaoPlanaNoRecorte(d, semRelFiltro));
   const grupos = new Map(); // chave -> { chave, rotulo, sub, cls, decisoes }
   base.forEach((d) => {
     const r = d.relatoria || {};
@@ -340,7 +364,7 @@ function sxQuemDecidiuHtml(m, recorte) {
       : (d.itens.filter((it) => it.situacao).map(sxEtiqueta).join('') || `<span class="sx-tag desfecho">${esc(SX_DESFECHOS[d.desfecho] || 'Sem sanção')}</span>`));
     return `<div class="sx-rel-casos"><ul>${Array.from(porCaso.entries()).map(([caso, ds]) => `<li>
         <button type="button" class="sx-link" data-caso="${esc(caso)}" title="Abrir o caso no Fluxograma">${esc(opCasoTitulo(caso))} · ${esc(ds[0].clube)}</button>
-        ${ds.map((d) => `<small>${esc(`${sxIdCurto(d.row)} de ${sxDataBr(d)} · ${d.processo.rotulo}${d.papel === 'recurso' ? ' · recurso' : ''}`)}</small><span class="sx-rel-tags">${tags(d)}</span>`).join('')}
+        ${ds.map((d) => `<small>${esc([`${sxIdLongo(d.row)} de ${sxDataBr(d)}`, sxRotuloLinha(d.processo), d.papel === 'recurso' ? 'recurso' : ''].filter(Boolean).join(' · '))}</small><span class="sx-rel-tags">${tags(d)}</span>`).join('')}
       </li>`).join('')}</ul>
       <button type="button" class="op-btn sx-rel-filtrar" data-sx-rel-filtro="${esc(g.chave)}">${filtrando ? 'Voltar a todas as decisões' : 'Mostrar só estas decisões na página'}</button></div>`;
   };
@@ -351,24 +375,53 @@ function sxQuemDecidiuHtml(m, recorte) {
         <span class="sx-rel-nome"><span class="sx-rel-seta" aria-hidden="true">${aberto ? '▾' : '▸'}</span>${esc(g.rotulo)}${g.sub ? ` <small>${esc(g.sub)}</small>` : ''}</span><span class="sx-rel-trilho"><i style="width:${(n / max) * 100}%"></i></span><b>${n}</b></button>${aberto ? listaDoGrupo(g) : ''}</div>`;
   };
 
+  // Recursos julgados: Plenário numa linha; os Pedidos de Reconsideração na
+  // linha da turma que os decidiu.
+  const recursos = recorte.decisoes.filter((d) => d.papel === 'recurso');
+  const linhasRec = new Map();
+  recursos.forEach((d) => {
+    const reconsid = d.classe === 'recurso' && ehReconsideracao(d.row.etapa);
+    const chave = reconsid ? `${d.orgao}|r` : d.orgao;
+    if (!linhasRec.has(chave)) linhasRec.set(chave, { orgao: d.orgao, reconsid, ds: [] });
+    linhasRec.get(chave).ds.push(d);
+  });
+  const recRows = Array.from(linhasRec.values()).sort((a, b) => (a.reconsid - b.reconsid) || a.orgao.localeCompare(b.orgao, 'pt-BR'));
+  const porResultado = (ds, r) => ds.filter((d) => d.resultadoRecurso === r).length;
+  const algumConferir = recursos.some((d) => d.resultadoRecurso === 'indefinido');
+  const nRec = (n) => (n ? `<b>${n}</b>` : '<span class="sx-zero">—</span>');
+  const emRecurso = recorte.processosTodos.filter((p) => p.emRecurso);
+  const tabelaRec = `<div class="sx-recursos"><h4>Recursos julgados <small class="op-muted">o recurso não cria sanção: mantém ou reforma a decisão recorrida</small></h4>
+    ${recRows.length ? `<div class="op-table-wrap"><table class="op-tbl sx-tbl-orgao sx-tbl-rec"><thead><tr><th>Órgão</th><th class="n">Decisões</th><th class="n">Mantidas</th><th class="n">Reformadas em parte</th><th class="n">Reformadas</th>${algumConferir ? '<th class="n">A conferir</th>' : ''}</tr></thead><tbody>${recRows.map((x) => `<tr><th scope="row"><button type="button" class="sx-link" data-sx-orgao="${esc(x.orgao)}">${esc(x.orgao)}</button>${x.reconsid ? ' <small class="op-muted">reconsiderações</small>' : ''}</th><td class="n">${nRec(x.ds.length)}</td><td class="n">${nRec(porResultado(x.ds, 'mantida'))}</td><td class="n">${nRec(porResultado(x.ds, 'reformada_parte'))}</td><td class="n">${nRec(porResultado(x.ds, 'reformada'))}</td>${algumConferir ? `<td class="n">${nRec(porResultado(x.ds, 'indefinido'))}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="op-muted">Nenhum recurso julgado no recorte.</p>'}
+    <p class="sx-aguardando"><b>${emRecurso.length}</b> ${emRecurso.length === 1 ? 'processo em recurso' : 'processos em recurso'} <small class="op-muted">(recurso ainda não julgado)</small>${emRecurso.length ? `: ${emRecurso.map((p) => `<button type="button" class="sx-link" data-caso="${esc(p.caso)}">${esc(opCasoTitulo(p.caso))} · ${esc(p.clube)}</button>`).join(', ')}` : ''}</p></div>`;
+
   // Aguardando distribuição: processos com auto, ainda sem decisão e sem distribuição.
   const aguardando = recorte.processosTodos.filter((p) => !p.vigente && p.auto && p.relatoria.tipo === 'aguardando');
   // Relator não registrado: decisões com alerta, uma vez por processo.
   const naoRegistrado = Array.from(new Map(base.filter((d) => d.relatoria && d.relatoria.alerta).map((d) => [`${d.processo.chave}|${d.papel}`, d])).values());
-  return `<section class="op-card sx-quem"><div class="op-card-head"><div><h3>Quem decidiu</h3><p class="op-muted">Órgão e relator são de cada decisão, não do caso. Clique num número para filtrar.</p></div></div>
+  return `<section class="op-card sx-quem"><div class="op-card-head"><div><h3>Quem decidiu</h3><p class="op-muted">Órgão e relator são de cada decisão, não do caso. A primeira tabela conta os processos pela decisão de 1ª instância. Clique num número para filtrar.</p></div></div>
     <div class="op-card-body">
       ${tabela}
+      ${tabelaRec}
       <div class="sx-relatores">
         <h4>Relatores <small class="op-muted">decisões relatadas, em 1ª instância e em recurso. Clique num nome para ver os casos.</small></h4>
         ${relatores.map((g) => barra(g, 'relator')).join('') || '<p class="op-muted">Nenhuma decisão com relator no recorte.</p>'}
         ${semRel.length ? `<h4>Sem relatoria <small class="op-muted">não é falha: o rito não tem relator</small></h4>${semRel.map((g) => barra(g, 'neutro')).join('')}` : ''}
         <p class="sx-aguardando"><b>${aguardando.length}</b> ${aguardando.length === 1 ? 'processo aguardando distribuição' : 'processos aguardando distribuição'} <small class="op-muted">(ainda sem decisão)</small>${aguardando.length ? `: ${aguardando.map((p) => `<button type="button" class="sx-link" data-caso="${esc(p.caso)}">${esc(opCasoTitulo(p.caso))} · ${esc(p.clube)}</button>`).join(', ')}` : ''}</p>
-        ${naoRegistrado.length ? `<div class="sx-alerta" role="status"><b>Relator não registrado.</b> ${naoRegistrado.length === 1 ? 'Esta decisão não tem' : 'Estas decisões não têm'} Despacho do Relator com nome no processo: ${naoRegistrado.map((d) => `<button type="button" class="sx-link" data-caso="${esc(d.caso)}" title="${esc(d.relatoria.motivo || '')}">${esc(opCasoTitulo(d.caso))} · ${esc(d.clube)} · ${esc(sxIdCurto(d.row))}</button>`).join(', ')}.</div>` : ''}
+        ${naoRegistrado.length ? `<div class="sx-alerta" role="status"><b>Relator não registrado.</b> ${naoRegistrado.length === 1 ? 'Esta decisão não tem' : 'Estas decisões não têm'} Despacho do Relator com nome no processo: ${naoRegistrado.map((d) => `<button type="button" class="sx-link" data-caso="${esc(d.caso)}" title="${esc(d.relatoria.motivo || '')}">${esc(opCasoTitulo(d.caso))} · ${esc(d.clube)} · ${esc(sxIdLongo(d.row))}</button>`).join(', ')}.</div>` : ''}
       </div>
     </div></section>`;
 }
 
-// Selo de uma decisão filha (recurso, execução, cumprimento) na linha dela.
+// Selo da decisão de 1ª instância (e do processo) sobre o recurso.
+function sxSeloRecurso(d) {
+  if (!d) return '';
+  if (d.emRecurso) return 'em recurso';
+  if (d.alteradaEmRecurso) return 'alterada em recurso';
+  if (d.mantidaEmRecurso) return 'mantida em recurso';
+  return '';
+}
+
+// Selo de uma decisão que altera outra (recurso, execução, cumprimento).
 function sxEfeitoHtml(f) {
   const cls = f.papel === 'recurso' ? 'recurso' : (f.ambiguos.length ? 'alerta' : '');
   return `<span class="sx-marca ${cls}">${esc(f.efeito || '—')}</span>${f.ambiguos.length ? `<span class="sx-marca alerta" title="${esc(f.ambiguos.join(' · '))}">a conferir</span>` : ''}`;
@@ -378,41 +431,75 @@ function sxDocHtml(row) {
   return row.doc && /^https?:\/\//i.test(row.doc) ? `<a class="sx-pdf" href="${esc(row.doc)}" target="_blank" rel="noopener">PDF</a>` : '<span class="sx-zero">—</span>';
 }
 
-function sxDecisoesHtml(recorte) {
-  const linhas = recorte.decisoes.map((d) => {
-    const itens = d.itens.filter((it) => it.situacao);
-    const tags = itens.length
-      ? itens.map(sxEtiqueta).join('')
-      : `<span class="sx-tag desfecho">${esc(SX_DESFECHOS[d.desfecho] || 'Sem texto de sanção')}</span>`;
-    const filhos = sxFilhosListaveis(d);
+// Processo da linha: "Auto PSO 017/2026", "Denúncia 003/2026". Processo sem
+// auto e sem denúncia fica sem rótulo.
+function sxRotuloLinha(p) { return p && (p.auto || p.denuncia) ? p.rotulo : ''; }
+
+// Vínculo com a decisão alterada: "recurso contra Ac. 052/2026 · 2ª Turma · 02/10/2026".
+function sxVinculoHtml(d) {
+  if (d.papel === 'primeira' || !d.alvo) return '';
+  const verbo = { recurso: 'recurso contra', execucao: 'executa', cumprimento: 'cumprimento de' }[d.papel] || 'altera';
+  const alvo = d.alvo;
+  return `<button type="button" class="sx-vinculo" data-sx-ir="${esc(alvo.row.etapa_banco_id)}" title="Ir para a linha da decisão">${esc(`${verbo} ${sxIdLongo(alvo.row)} · ${alvo.orgao} · ${sxDataBr(alvo)}`)}</button>`;
+}
+
+function sxTagsHtml(d) {
+  const itens = sxItensDaLinha(d);
+  if (d.papel === 'primeira') {
+    const selo = sxSeloRecurso(d);
     const extra = [
       d.substituida ? '<span class="sx-marca">substituída por decisão posterior</span>' : '',
-      d.recursoEmAndamento ? '<span class="sx-marca recurso">recurso em andamento</span>' : '',
-      filhos.some((f) => f.papel === 'recurso' && f.resultadoRecurso === 'mantida') ? '<span class="sx-marca recurso">mantida em recurso</span>' : '',
-      filhos.some((f) => f.papel === 'recurso' && f.resultadoRecurso === 'reformada') ? '<span class="sx-marca recurso">reformada em recurso</span>' : '',
-      filhos.some((f) => f.papel === 'recurso' && f.resultadoRecurso === 'afastada') ? '<span class="sx-marca recurso">afastada em recurso</span>' : '',
+      selo ? `<span class="sx-marca recurso">${esc(selo)}</span>` : '',
       d.ambiguos.length ? `<span class="sx-marca alerta" title="${esc(d.ambiguos.join(' · '))}">texto a conferir</span>` : '',
     ].join('');
-    const principal = `<tr data-caso="${esc(d.caso)}" class="sx-pai${d.substituida ? ' substituida' : ''}">
+    return (itens.length ? itens.map(sxEtiqueta).join('') : `<span class="sx-tag desfecho">${esc(SX_DESFECHOS[d.desfecho] || 'Sem texto de sanção')}</span>`) + extra;
+  }
+  return `${sxEfeitoHtml(d)}${itens.map(sxEtiqueta).join('')}${sxVinculoHtml(d)}`;
+}
+
+// Uma linha por decisão, na própria data.
+function sxLinhaPlanaHtml(d) {
+  const papel = d.papel === 'primeira' ? '' : `<span class="sx-papel">${esc(SX_PAPEIS[d.papel])}</span>`;
+  const rotulo = sxRotuloLinha(d.processo);
+  return `<tr id="sx-dec-${esc(d.row.etapa_banco_id)}" data-caso="${esc(d.caso)}" class="sx-linha sx-${esc(d.papel)}${d.substituida ? ' substituida' : ''}${sxUI.foco === String(d.row.etapa_banco_id) ? ' sx-foco' : ''}">
       <td class="sx-data">${esc(sxDataBr(d))}</td>
       <td class="sx-clube"><button type="button" class="sx-link" data-sx-dossie="${esc(d.clube)}" title="Abrir o Dossiê do clube">${esc(d.clube)}</button><small>${esc(opCasoTitulo(d.caso))} · ${esc(d.origem)}${d.serie && d.serie !== '—' ? ` · Série ${esc(d.serie)}` : ''}</small></td>
-      <td class="sx-tags">${tags}${extra}</td>
-      <td class="sx-ref" title="${esc(d.row.etapa)}">${esc(sxReferencia(d))}<small>${esc(d.processo.rotulo)}</small></td>
+      <td class="sx-tags">${papel}${sxTagsHtml(d)}</td>
+      <td class="sx-ref" title="${esc(d.row.etapa)}">${esc(sxReferencia(d))}${rotulo ? `<small>${esc(rotulo)}</small>` : ''}</td>
       <td class="sx-doc">${sxDocHtml(d.row)}</td>
     </tr>`;
-    const sub = filhos.map((f) => `<tr data-caso="${esc(f.caso)}" class="sx-filho">
+}
+
+// Agrupado por processo: a decisão de 1ª instância e, recuadas logo abaixo,
+// as que a alteram.
+function sxLinhasAgrupadasHtml(recorte) {
+  return recorte.grupos.map((d) => {
+    const principal = sxLinhaPlanaHtml(d).replace('class="sx-linha sx-primeira', 'class="sx-linha sx-pai sx-primeira');
+    const sub = sxFilhosListaveis(d).map((f) => `<tr id="sx-dec-${esc(f.row.etapa_banco_id)}" data-caso="${esc(f.caso)}" class="sx-filho">
       <td class="sx-data">${esc(sxDataBr(f))}</td>
       <td class="sx-clube"><small>${esc(SX_PAPEIS[f.papel] || '')}</small></td>
-      <td class="sx-tags">${sxEfeitoHtml(f)}</td>
+      <td class="sx-tags">${sxEfeitoHtml(f)}${f.papel === 'recurso' ? sxItensDaLinha(f).map(sxEtiqueta).join('') : ''}</td>
       <td class="sx-ref" title="${esc(f.row.etapa)}">${esc(sxReferencia(f))}</td>
       <td class="sx-doc">${sxDocHtml(f.row)}</td>
     </tr>`).join('');
     return principal + sub;
   }).join('');
-  return `<section class="op-card sx-decisoes"><div class="op-card-head"><div><h3>Decisões <span class="op-muted">${recorte.decisoes.length}</span></h3><p class="op-muted">Uma linha por decisão de 1ª instância, da mais recente para a mais antiga. Logo abaixo, recuados, os recursos, execuções e cumprimentos que mudam a situação dela. Clique na linha para abrir o caso no Fluxograma, e no clube para abrir o Dossiê.</p></div></div>
-    <div class="op-card-body">${recorte.decisoes.length ? `<div class="op-table-wrap"><table class="op-tbl sx-tbl-dec"><thead><tr><th>Data</th><th>Clube</th><th>Sanções</th><th>Decisão</th><th>Documento</th></tr></thead><tbody>${linhas}</tbody></table></div>` : '<div class="op-empty">Nenhuma decisão com os filtros atuais.</div>'}
+}
+
+function sxDecisoesHtml(recorte) {
+  const agrupar = sxUI.agrupar;
+  const n = agrupar ? recorte.grupos.length : recorte.decisoes.length;
+  const linhas = agrupar ? sxLinhasAgrupadasHtml(recorte) : recorte.decisoes.map(sxLinhaPlanaHtml).join('');
+  const texto = agrupar
+    ? 'Agrupado por processo: a decisão de 1ª instância e, recuados logo abaixo, os recursos, execuções e cumprimentos que mudam a situação dela.'
+    : 'Cada decisão na sua própria data, da mais recente para a mais antiga: 1ª instância, recurso (Plenário e Pedido de Reconsideração) e execução. O recurso mostra o resultado e as sanções como ficaram; o vínculo leva à decisão recorrida.';
+  return `<section class="op-card sx-decisoes"><div class="op-card-head"><div><h3>Decisões <span class="op-muted">${n}</span></h3><p class="op-muted">${texto} Clique na linha para abrir o caso no Fluxograma, e no clube para abrir o Dossiê.</p></div><button type="button" class="op-btn${agrupar ? ' ativo' : ''}" data-sx-acao="agrupar" aria-pressed="${agrupar}">${agrupar ? 'Ver por data' : 'Agrupar por processo'}</button></div>
+    <div class="op-card-body">${n ? `<div class="op-table-wrap"><table class="op-tbl sx-tbl-dec"><thead><tr><th>Data</th><th>Clube</th><th>Sanções</th><th>Decisão</th><th>Documento</th></tr></thead><tbody>${linhas}</tbody></table></div>` : '<div class="op-empty">Nenhuma decisão com os filtros atuais.</div>'}
     <p class="sx-leg"><span>${SX_ICONE.cadeado} em vigor ou executada</span><span>${SX_ICONE.ampulheta} condicional, correndo prazo</span><span>${SX_ICONE.certo} cumprida pelo clube</span><span class="sx-leg-sem">riscada: sem efeito</span></p></div></section>`;
 }
+
+// Decisões da lista por data: 1ª instância finalizada e as que a alteram.
+function sxDecisoesPlanas(m) { return m.decisoes.filter((d) => sxDecisaoListavel(d) || sxFilhoListavel(d)); }
 
 // Tudo o que a tela mostra, já filtrado. Também usado pela exportação.
 function sxRecorte(m = sxDados(), ui = sxUI) {
@@ -422,12 +509,14 @@ function sxRecorte(m = sxDados(), ui = sxUI) {
   const processosDecididos = processos.filter((p) => p.vigente);
   const comSancao = processosDecididos.filter((p) => p.comSancao && (!sxFiltraItem(ui) || sxItensFiltrados(p.itens, ui).some((it) => SX_SIT_CONTAM.includes(sxSit(it)))));
   const semSancao = sxFiltraItem(ui) ? [] : processosDecididos.filter((p) => !p.comSancao);
-  const decisoes = m.decisoes.filter((d) => sxDecisaoListavel(d) && sxDecisaoNoRecorte(d, ui)).sort((a, b) => (b.ms - a.ms) || compararCaso(b.caso, a.caso));
+  const porData = (a, b) => (b.ms - a.ms) || compararCaso(b.caso, a.caso) || (sxOrdem(b.row) - sxOrdem(a.row));
+  const decisoes = sxDecisoesPlanas(m).filter((d) => sxDecisaoPlanaNoRecorte(d, ui)).sort(porData);
+  const grupos = m.decisoes.filter((d) => sxDecisaoListavel(d) && sxDecisaoNoRecorte(d, ui)).sort(porData);
   const decisoesFinalizadas = decisoes;
   const autos = m.autos.filter((a) => sxNoPeriodo(sxMs(a.row), ui) && sxTem(ui.series, a.serie || '—') && sxTem(ui.clubes, a.clube));
   const casosComparados = m.casosComparados.filter((x) => sxTem(ui.series, x.serie || '—') && sxTem(ui.clubes, x.clube));
   const diferencas = casosComparados.filter((x) => x.antes.length !== x.depois.length);
-  return { processosTodos, processos, processosDecididos, comSancao, semSancao, decisoes, decisoesFinalizadas, autos, casosComparados, diferencas, medidas: sxMedidas(processosDecididos, ui), multas: sxMultas(processosDecididos, ui) };
+  return { processosTodos, processos, processosDecididos, comSancao, semSancao, decisoes, grupos, decisoesFinalizadas, autos, casosComparados, diferencas, medidas: sxMedidas(processosDecididos, ui), multas: sxMultas(processosDecididos, ui) };
 }
 
 async function renderSancoesPagina() {
@@ -460,21 +549,20 @@ async function renderSancoesPagina() {
 
 function sxLinhasExport(recorte = sxRecorte()) {
   const n = (v) => (v === null || v === undefined || v === '' ? '' : { n: Number(v) });
-  const cab = ['Data', 'Caso', 'Clube', 'Série', 'Origem', 'Processo', 'Papel', 'Decisão', 'ID', 'Órgão', 'Relatoria', 'Altera a decisão', 'Efeito', 'Sanção', 'Modalidade', 'Situação', 'Valor (R$) ou pontos', 'Prazo', 'Executada em', 'Recurso em andamento', 'Documento', 'Texto da sanção na etapa'];
+  const cab = ['Data', 'Caso', 'Clube', 'Série', 'Origem', 'Processo', 'Papel', 'Decisão', 'ID', 'Órgão', 'Relatoria', 'Decisão alterada', 'Resultado ou efeito', 'Selo', 'Sanção', 'Modalidade', 'Situação', 'Valor (R$) ou pontos', 'Prazo', 'Executada em', 'Documento', 'Texto da sanção na etapa'];
   const linhas = [];
   const relatoria = (d) => (d.classe === 'ordem' || !d.relatoria ? '' : (d.relatoria.tipo === 'relator' ? d.relatoria.nome : d.relatoria.rotulo));
-  const base = (d) => [sxDataBr(d), opCasoTitulo(d.caso), d.clube, d.serie, d.origem, d.processo.rotulo, SX_PAPEIS[d.papel] || '', d.row.etapa, d.row.id || '', d.orgao, relatoria(d)];
   recorte.decisoes.forEach((d) => {
-    const fim = [d.recursoEmAndamento ? 'Sim' : '', d.row.doc || '', String(d.row.sancao || '')];
-    const itens = d.itens.filter((it) => it.situacao);
-    if (!itens.length) linhas.push([...base(d), '', '', SX_DESFECHOS[d.desfecho] || 'Sem texto de sanção', '', '', '', '', '', ...fim]);
+    const alvo = d.papel !== 'primeira' && d.alvo ? `${sxIdLongo(d.alvo.row)} · ${d.alvo.orgao} · ${sxDataBr(d.alvo)}` : '';
+    const efeito = d.papel === 'primeira' ? '' : (d.efeito || '');
+    const base = [sxDataBr(d), opCasoTitulo(d.caso), d.clube, d.serie, d.origem, sxRotuloLinha(d.processo), SX_PAPEIS[d.papel] || '', d.row.etapa, d.row.id || '', d.orgao, relatoria(d), alvo, efeito, d.papel === 'primeira' ? sxSeloRecurso(d) : ''];
+    const fim = [d.row.doc || '', String(d.row.sancao || '')];
+    const itens = sxItensDaLinha(d);
+    if (!itens.length) { linhas.push([...base, d.papel === 'primeira' ? (SX_DESFECHOS[d.desfecho] || 'Sem texto de sanção') : '', '', '', '', '', '', ...fim]); return; }
     itens.forEach((it) => {
       const sit = sxSit(it);
       const situacao = SX_SIT_PAGINA[sit] + (sit === 'sem_efeito' && SX_MOTIVOS_SEM_EFEITO[it.motivo] ? ` (${SX_MOTIVOS_SEM_EFEITO[it.motivo]})` : '');
-      linhas.push([...base(d), '', '', SX_TIPOS[it.tipo].rotulo, it.modalidade === 'condicional' ? 'Condicional' : 'Direta', situacao, n(it.valorExecutado || it.valor), it.prazo || '', it.executadaEm || '', ...fim]);
-    });
-    sxFilhosListaveis(d).forEach((f) => {
-      linhas.push([...base(f), `${sxIdCurto(d.row)} de ${sxDataBr(d)}`, f.efeito || '', '', '', '', '', '', '', '', f.row.doc || '', String(f.row.sancao || '')]);
+      linhas.push([...base, SX_TIPOS[it.tipo].rotulo, it.modalidade === 'condicional' ? 'Condicional' : 'Direta', situacao, n(it.valorExecutado || it.valor), it.prazo || '', it.executadaEm || '', ...fim]);
     });
   });
   return [cab, ...linhas];
@@ -494,7 +582,7 @@ function sxExportar() {
 
 // ---------- eventos ----------
 
-function sxLimparFiltros() { Object.assign(sxUI, { periodo: 'tudo', series: [], orgaos: [], tipos: [], situacoes: [], clubes: [], relatorias: [], relAberto: '', lista: '', kpi: '' }); }
+function sxLimparFiltros() { Object.assign(sxUI, { periodo: 'tudo', series: [], orgaos: [], tipos: [], situacoes: [], clubes: [], relatorias: [], relAberto: '', lista: '', kpi: '', foco: '' }); }
 
 function sxAlternar(lista, valor) { return lista.includes(valor) ? lista.filter((x) => x !== valor) : lista.concat([valor]); }
 
@@ -519,6 +607,19 @@ function sxAplicarKpi(k) {
     if (alvo.tagName === 'A') return; // link do PDF abre sozinho
     const d = alvo.dataset;
     if (d.sxAcao === 'exportar') return sxExportar();
+    if (d.sxAcao === 'agrupar') { sxUI.agrupar = !sxUI.agrupar; return redesenhar(); }
+    // Vínculo do recurso: vai para a linha da decisão recorrida. Se os
+    // filtros a escondem, mostra a lista sem eles (mantém série e clube).
+    if (d.sxIr !== undefined) {
+      sxUI.foco = d.sxIr;
+      if (!painel.querySelector(`#sx-dec-${CSS.escape(d.sxIr)}`) || sxUI.agrupar) Object.assign(sxUI, { periodo: 'tudo', orgaos: [], tipos: [], situacoes: [], relatorias: [], kpi: '', agrupar: false });
+      Promise.resolve(redesenhar()).then(() => {
+        const alvo = painel.querySelector(`#sx-dec-${CSS.escape(d.sxIr)}`);
+        if (alvo) alvo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(() => { if (sxUI.foco === d.sxIr) { sxUI.foco = ''; painel.querySelector('.sx-foco')?.classList.remove('sx-foco'); } }, 2500);
+      });
+      return;
+    }
     if (d.opPrint !== undefined) return imprimirSomente(painel.querySelector('.sx-print'));
     if (d.sxAcao === 'limpar' || d.opClear !== undefined) { sxLimparFiltros(); return redesenhar(); }
     if (d.sxChip) {

@@ -130,7 +130,8 @@ test('Decisão da Presidência que traz só a medida condicional executa o bloqu
     ].map((x) => ({ ...x, origem })));
     assert.deepEqual(papeis(r), ['primeira:Acórdão - PSO', 'execucao:Decisão da Presidência']);
     assert.equal(r.processos.length, 1, 'não vira processo novo');
-    assert.equal(r.processos[0].rotulo, 'Processo sem auto de infração');
+    assert.equal(r.processos[0].rotulo, 'Denúncia 001/2026', 'denúncia: o processo começa na Denúncia, sem aviso de auto');
+    assert.equal(r.processos[0].denuncia, true);
     assert.deepEqual(itensDe(primeira(r)), ['advertencia:direta:aplicada', 'transfer_ban:condicional:executada']);
     assert.equal(r.decisoes[1].orgao, 'Presidência');
     assert.equal(r.decisoes[1].relatoria.tipo, 'presidencia');
@@ -206,17 +207,22 @@ test('recurso: afasta, mantém ou reforma a sanção da 1ª instância, sem cria
   ]);
   assert.deepEqual(papeis(afasta), ['primeira:Acórdão - PSS', 'recurso:Plenário']);
   assert.deepEqual(itensDe(primeira(afasta)), ['advertencia:direta:sem_efeito']);
-  assert.equal(afasta.decisoes[1].efeito, 'sanção afastada');
+  assert.equal(afasta.decisoes[1].efeito, 'reformada: advertência afastada');
+  assert.equal(afasta.decisoes[1].resultadoRecurso, 'reformada');
+  assert.equal(primeira(afasta).alteradaEmRecurso, true);
   assert.equal(afasta.decisoes[1].alvo, primeira(afasta));
   assert.equal(afasta.processos[0].comSancao, false);
   assert.equal(afasta.decisoes[1].orgao, 'Plenário');
 
   const mantem = resolver([e(22, 1, 'Acórdão - PSO', '01/04/2026', { sancao: 'Advertência' }), e(22, 2, 'Pedido de Reconsideração', '01/06/2026', { sancao: 'Recurso desprovido' })]);
-  assert.equal(mantem.decisoes[1].efeito, 'sanção mantida');
+  assert.equal(mantem.decisoes[1].efeito, 'advertência mantida');
+  assert.equal(primeira(mantem).mantidaEmRecurso, true);
+  assert.equal(mantem.decisoes[1].orgao, 'Turma não informada', 'reconsideração é da turma, não do Plenário');
   assert.deepEqual(itensDe(primeira(mantem)), ['advertencia:direta:aplicada']);
 
   const reforma = resolver([e(23, 1, 'Acórdão - PSO', '01/04/2026', { sancao: 'Advertência + Multa R$ 10.000,00' }), e(23, 2, 'Plenário', '01/06/2026', { sancao: 'Advertência' })]);
-  assert.equal(reforma.decisoes[1].efeito, 'sanção reformada');
+  assert.equal(reforma.decisoes[1].efeito, 'reformada em parte: multa afastada; advertência mantida');
+  assert.deepEqual(Array.from(reforma.decisoes[1].itensDepois, (it) => `${it.tipo}:${it.situacao}`), ['advertencia:aplicada', 'multa:sem_efeito'], 'sanções como ficaram depois do recurso');
   assert.deepEqual(itensDe(primeira(reforma)), ['advertencia:direta:aplicada', 'multa:direta:sem_efeito:10000']);
   assert.equal(reforma.processos.filter((p) => p.comSancao).length, 1);
 });
@@ -426,4 +432,66 @@ test('árvore do caso: processo, decisão de 1ª instância e o que a altera', (
     '1|1ª instância: Acórdão - PSO Ac. 020 de 10/04/2026 · 2ª Turma · Igor Mauler Santiago · Advertência: em vigor; Transfer ban condicional: executada em 20/06/2026',
     '2|Execução: Ordem de Cumprimento OC 004 de 20/06/2026 · executa transfer ban',
   ]);
+});
+
+test('Plenário: relator do despacho depois da decisão recorrida, data própria e selo na 1ª instância', () => {
+  const r = resolver([
+    e(90, 1, 'Auto de Infração - PSO', '01/03/2026', { id: '030/2026' }),
+    e(90, 2, 'Despacho do Relator', '05/03/2026', { responsavel: 'Igor Mauler' }),
+    e(90, 3, 'Acórdão - PSO', '02/10/2026', { id: '052/2026', turma: 'Turma 02', sancao: 'Advertência' }),
+    e(90, 4, 'Recurso Ordinário', '10/10/2026'),
+    e(90, 5, 'Despacho do Relator', '20/10/2026', { responsavel: 'Cesar Grafietti' }),
+    e(90, 6, 'Plenário', '11/11/2026', { id: '001/2026', sancao: 'Recurso desprovido' }),
+  ]);
+  const [ac, plen] = r.decisoes;
+  assert.deepEqual([ac.relatoria.rotulo, plen.relatoria.rotulo], ['Igor Mauler Santiago', 'Cesar Grafietti'], 'cada decisão com o seu relator');
+  assert.deepEqual([plen.orgao, plen.data, plen.efeito, plen.alvo === ac], ['Plenário', '11/11/2026', 'advertência mantida', true]);
+  assert.deepEqual(Array.from(plen.itensDepois, (it) => `${it.tipo}:${it.situacao}`), ['advertencia:aplicada']);
+  assert.equal(ac.mantidaEmRecurso, true);
+  assert.equal(r.processos[0].emRecurso, false);
+  assert.equal(r.processos.filter((p) => p.comSancao).length, 1, 'recurso não cria sanção nova');
+  assert.deepEqual(j(r.ambiguos), [], 'resultado do recurso lido: nada a conferir');
+});
+
+test('em recurso: Recurso Ordinário sem julgamento ainda', () => {
+  const r = resolver([
+    e(91, 1, 'Auto de Infração - PSS', '01/03/2026'),
+    e(91, 2, 'Acórdão - PSS', '02/04/2026', { sancao: 'Advertência' }),
+    e(91, 3, 'Recurso Ordinário', '10/04/2026', { statusEtapa: 'Pendente ANRESF' }),
+  ]);
+  assert.equal(r.processos[0].emRecurso, true);
+  assert.equal(r.decisoes[0].emRecurso, true);
+  assert.equal(r.decisoes[0].mantidaEmRecurso, false);
+  const julgado = resolver([
+    e(92, 1, 'Acórdão - PSS', '02/04/2026', { sancao: 'Advertência' }),
+    e(92, 2, 'Recurso Ordinário', '10/04/2026'),
+    e(92, 3, 'Plenário', '10/06/2026', { sancao: 'Negado provimento' }),
+  ]);
+  assert.equal(julgado.processos[0].emRecurso, false);
+});
+
+test('recurso reformado em parte pela redução da multa', () => {
+  const r = resolver([e(93, 1, 'Acórdão - PSO', '01/04/2026', { sancao: 'Advertência + Multa R$ 100.000,00' }), e(93, 2, 'Plenário', '01/06/2026', { sancao: 'Advertência + Multa R$ 50.000,00' })]);
+  assert.equal(r.decisoes[1].resultadoRecurso, 'reformada_parte');
+  assert.equal(r.decisoes[1].efeito, 'reformada em parte: multa alterada; advertência mantida');
+  assert.deepEqual(itensDe(primeira(r)), ['advertencia:direta:aplicada', 'multa:direta:aplicada:50000']);
+});
+
+test('reclassificação: Decisão da Presidência "Alteração de PSS para PSO" liga o acórdão PSO ao auto PSS, sem ambiguidade', () => {
+  const r = resolver([
+    e(94, 1, 'Auto de Infração - PSS', '02/06/2026', { id: '018/2026', sancao: 'Advertência' }),
+    e(94, 2, 'Decisão da Presidência', '15/07/2026', { sancao: 'Alteração de PSS para PSO' }),
+    e(94, 3, 'Despacho do Relator', '12/08/2026', { responsavel: 'Pedro Henrique' }),
+    e(94, 4, 'Acórdão - PSO', '21/08/2026', { turma: 'Turma 02', sancao: 'Advertência' }),
+  ]);
+  assert.equal(r.processos.length, 1);
+  assert.equal(r.processos[0].rotulo, 'Auto PSS 018/2026 (reclassificado para PSO)');
+  assert.deepEqual(j(r.atribuicao), []);
+  assert.deepEqual(Array.from(r.decisoes, (d) => d.papel), ['primeira'], 'a decisão da Presidência não é decisão sobre a sanção');
+  assert.equal(r.decisoes[0].relatoria.rotulo, 'Pedro Henrique Martins de Araújo Filho');
+});
+
+test('Pedido de Reconsideração em PSS sumário: sem relatoria, sem alerta', () => {
+  const r = resolver([e(97, 1, 'Auto de Infração - PSS', '01/05/2026'), e(97, 2, 'Acórdão - PSS', '29/05/2026', { sancao: 'Advertência', turma: 'Turma 01' }), e(97, 3, 'Pedido de Reconsideração', '13/07/2026', { turma: 'Turma 01', sancao: 'Pedido indeferido' })]);
+  assert.deepEqual([r.decisoes[1].orgao, r.decisoes[1].relatoria.rotulo, r.decisoes[1].relatoria.alerta, r.decisoes[1].efeito], ['1ª Turma', 'Sem relatoria – PSS sumário', false, 'advertência mantida']);
 });
