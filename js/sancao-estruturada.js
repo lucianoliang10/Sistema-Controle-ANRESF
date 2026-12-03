@@ -395,38 +395,66 @@ function sxRotuloProcesso(auto, sufixo) {
   return `Auto ${sufixo ? `${sufixo} ` : 'de Infração '}${String(auto.id || '').trim() || 's/nº'}`.replace(/\s+/g, ' ').trim();
 }
 
-// Resultado de um recurso sobre as sanções da 1ª instância.
-// { efeito: 'mantida'|'afastada'|'reformada'|'indefinido', itens }
+// Resultado de um recurso em relação à decisão recorrida.
+// { resultado: 'mantida'|'reformada_parte'|'reformada'|'indefinido', itens }
+//   * mantida: as mesmas sanções (recurso desprovido, não conhecido...);
+//   * reformada em parte: parte das sanções fica, parte sai ou muda de valor;
+//   * reformada: nenhuma sanção da decisão recorrida fica (afastada ou trocada).
+const SX_RESULTADOS_RECURSO = { mantida: 'mantida', reformada_parte: 'reformada em parte', reformada: 'reformada', indefinido: 'resultado a conferir' };
 function sxEfeitoRecurso(row, itensOriginais) {
   const texto = String((row && row.sancao) || '').trim();
   const k = sxChave(texto);
   const lido = sxLerTexto(texto);
-  if (!texto) return { efeito: 'indefinido', itens: [], motivo: 'Recurso finalizado sem o resultado escrito na sanção' };
-  if (/\b(?:desprovid|improvid|nao provid|negad|mantid|nao conhec|rejeitad|indeferid)/.test(k)) return { efeito: 'mantida', itens: [] };
-  if (!lido.itens.length && (lido.desfecho || /\b(?:afastad|anulad|absolvid|cancelad|reformad[ao] para afastar)/.test(k))) return { efeito: 'afastada', itens: [] };
+  if (!texto) return { resultado: 'indefinido', itens: [], motivo: 'Recurso finalizado sem o resultado escrito na sanção' };
+  if (/\b(?:desprovid|improvid|nao provid|negad|mantid|nao conhec|rejeitad|indeferid)/.test(k)) return { resultado: 'mantida', itens: [] };
+  if (!lido.itens.length && (lido.desfecho || /\b(?:afastad|anulad|absolvid|cancelad|reformad[ao] para afastar)/.test(k))) return { resultado: 'reformada', itens: [] };
   if (lido.itens.length) {
-    const antes = new Set(itensOriginais.map((it) => it.tipo));
-    const depois = new Set(lido.itens.map((it) => it.tipo));
-    const iguais = antes.size === depois.size && Array.from(antes).every((t) => depois.has(t));
-    return { efeito: iguais ? 'mantida' : 'reformada', itens: lido.itens };
+    const antes = new Map(itensOriginais.map((it) => [it.tipo, it]));
+    const ficam = lido.itens.filter((it) => antes.has(it.tipo));
+    if (!ficam.length) return { resultado: 'reformada', itens: lido.itens };
+    const mudouValor = ficam.some((it) => it.valor && antes.get(it.tipo).valor && it.valor !== antes.get(it.tipo).valor);
+    const iguais = ficam.length === antes.size && ficam.length === lido.itens.length && !mudouValor;
+    return { resultado: iguais ? 'mantida' : 'reformada_parte', itens: lido.itens };
   }
-  return { efeito: 'indefinido', itens: [], motivo: `Resultado do recurso não reconhecido: "${texto}"` };
+  return { resultado: 'indefinido', itens: [], motivo: `Resultado do recurso não reconhecido: "${texto}"` };
 }
 
-// Relatoria de uma decisão: o relator do mesmo processo (o do rito recursal,
-// no Plenário), ou o motivo de não haver relator.
+// Concordância: "advertência mantida", "transfer ban mantido",
+// "advertência e transfer ban mantidos".
+const SX_MASCULINOS = new Set(['transfer_ban']);
+function sxComAdjetivo(tipos, raiz) {
+  if (!tipos.length) return '';
+  const nomes = tipos.map((t) => sxMinusculo(SX_TIPOS[t].rotulo));
+  const lista = nomes.length > 1 ? `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}` : nomes[0];
+  const masc = tipos.some((t) => SX_MASCULINOS.has(t));
+  return `${lista} ${raiz}${masc ? 'o' : 'a'}${tipos.length > 1 ? 's' : ''}`;
+}
+
+// a vem antes de b? No mesmo ramo, pela ordem; entre ramos, pela data.
+function sxAntes(a, b) {
+  if (String(a.ramo || '') === String(b.ramo || '')) return sxOrdem(a) < sxOrdem(b) || (sxOrdem(a) === sxOrdem(b) && (Number(a.etapa_banco_id) || 0) < (Number(b.etapa_banco_id) || 0));
+  const ma = sxMs(a); const mb = sxMs(b);
+  return ma && mb ? ma < mb : sxOrdem(a) < sxOrdem(b);
+}
+
+// Relatoria de uma decisão: o Despacho do Relator do mesmo processo que vem
+// antes dela (e, num recurso, depois da decisão recorrida, ou com "recurso"
+// no nome), ou o motivo de não haver relator.
 // { tipo: 'relator'|'presidencia'|'pss_sumario'|'nao_registrado'|'aguardando'|'nenhuma', nome, rotulo, alerta }
-function sxRelatoriaDecisao(row, processo) {
+function sxRelatoriaDecisao(row, processo, recorrida) {
   const classe = sxClasse(row);
   if (classe === 'ordem') return { tipo: 'nenhuma', nome: '', rotulo: '', alerta: false };
   if (classe === 'presidencia') return { tipo: 'presidencia', nome: '', rotulo: SX_RELATORIA.presidencia, alerta: false };
-  const recursal = ehEtapaRecursal(row.etapa) && !ehReconsideracao(row.etapa);
-  const despachos = processo.rows.filter((r) => ehDespachoRelator(r.etapa) && ehEtapaRecursal(r.etapa) === recursal);
-  const comNome = despachos.find((r) => String(r.responsavel || '').trim());
+  const recurso = classe === 'recurso';
+  const despachos = processo.rows.filter((r) => ehDespachoRelator(r.etapa) && r !== row && sxAntes(r, row)
+    && (recurso
+      ? (ehEtapaRecursal(r.etapa) || (recorrida && sxAntes(recorrida, r)))
+      : (!ehEtapaRecursal(r.etapa) && !processo.primeiras.some((x) => x !== row && sxAntes(x, r) && sxAntes(x, row)))));
+  const comNome = despachos.slice().reverse().find((r) => String(r.responsavel || '').trim());
   if (comNome) { const nome = sxNomeRelator(comNome.responsavel); return { tipo: 'relator', nome, rotulo: nome, alerta: false }; }
   if (despachos.length) return { tipo: 'nao_registrado', nome: '', rotulo: SX_RELATORIA.nao_registrado, alerta: true, motivo: 'Despacho do Relator sem o nome do relator' };
-  if (!recursal && (serieSancao(row.etapa) === 'PSS' || processo.sufixo === 'PSS')) return { tipo: 'pss_sumario', nome: '', rotulo: SX_RELATORIA.pss_sumario, alerta: false };
-  return { tipo: 'nao_registrado', nome: '', rotulo: SX_RELATORIA.nao_registrado, alerta: true, motivo: recursal ? 'Sem Despacho do Relator no rito recursal' : 'Sem Despacho do Relator no processo' };
+  if (!recurso && (serieSancao(row.etapa) === 'PSS' || processo.sufixo === 'PSS')) return { tipo: 'pss_sumario', nome: '', rotulo: SX_RELATORIA.pss_sumario, alerta: false };
+  return { tipo: 'nao_registrado', nome: '', rotulo: SX_RELATORIA.nao_registrado, alerta: true, motivo: recurso ? 'Sem Despacho do Relator no rito recursal' : 'Sem Despacho do Relator no processo' };
 }
 
 // Relatoria de um processo ainda sem decisão.
@@ -561,6 +589,17 @@ function sxResolverCaso(c) {
     });
   }
 
+  // Denúncia não tem Auto de Infração: o processo começa na Denúncia e na
+  // Nota de Admissibilidade.
+  processos.filter((p) => !p.auto).forEach((p) => {
+    const den = p.rows.find((r) => /denuncia|admissibilidade/.test(normStatus(r.etapa))) || (normStatus(c.origem).includes('denuncia') ? rows.find((r) => /denuncia|admissibilidade/.test(normStatus(r.etapa))) : null);
+    if (den || normStatus(c.origem).includes('denuncia')) {
+      p.denuncia = true;
+      const rowDen = den && normStatus(den.etapa).includes('denuncia') ? den : (rows.find((r) => normStatus(r.etapa).includes('denuncia')) || den);
+      p.rotulo = `Denúncia${rowDen && rowDen.id ? ` ${String(rowDen.id).trim()}` : ''}`;
+    }
+  });
+
   // Decisões, papéis e efeitos, processo a processo.
   const decisoes = [];
   const ambiguosTexto = [];
@@ -590,17 +629,33 @@ function sxResolverCaso(c) {
       if (f.papel === 'recurso') {
         if (!d.finalizada) { p.recursoEmAndamento = true; d.efeito = 'recurso em andamento'; return; }
         if (!vigente) { d.efeito = 'recurso sem decisão de 1ª instância finalizada'; return; }
-        const r = sxEfeitoRecurso(f.row, vigente.itens);
-        d.efeito = { mantida: 'sanção mantida', afastada: 'sanção afastada', reformada: 'sanção reformada', indefinido: 'resultado a conferir' }[r.efeito];
-        d.resultadoRecurso = r.efeito;
+        const r = sxEfeitoRecurso(f.row, vigente.itens.filter((it) => it.situacao !== 'sem_efeito'));
+        const antes = vigente.itens.filter((it) => it.situacao !== 'sem_efeito').map((it) => it.tipo);
+        d.resultadoRecurso = r.resultado;
+        // "Recurso desprovido" não é sanção: com o resultado lido, o texto
+        // não fica como "não reconhecido".
+        if (r.resultado !== 'indefinido') d.ambiguos = d.ambiguos.filter((x) => !x.startsWith('Texto não reconhecido'));
         if (r.motivo) d.ambiguos.push(r.motivo);
-        if (r.efeito === 'afastada') vigente.itens.forEach((it) => { if (it.situacao !== 'sem_efeito') { it.situacao = 'sem_efeito'; it.motivo = 'recurso'; it.alteradoPor = f.row; } });
-        if (r.efeito === 'reformada') {
-          const ficam = new Set(r.itens.map((x) => x.tipo));
-          vigente.itens.forEach((it) => { if (!ficam.has(it.tipo) && it.situacao !== 'sem_efeito') { it.situacao = 'sem_efeito'; it.motivo = 'recurso'; it.alteradoPor = f.row; } });
+        const alterados = [];
+        const tira = (it) => { if (it.situacao !== 'sem_efeito') { it.situacao = 'sem_efeito'; it.motivo = 'recurso'; it.alteradoPor = f.row; } };
+        if (r.resultado === 'reformada' || r.resultado === 'reformada_parte') {
+          const novos = new Map(r.itens.map((x) => [x.tipo, x]));
+          vigente.itens.forEach((it) => { if (!novos.has(it.tipo)) tira(it); else if (novos.get(it.tipo).valor && it.valor !== novos.get(it.tipo).valor) { it.valorOriginal = it.valor; it.valor = novos.get(it.tipo).valor; alterados.push(it.tipo); } });
           r.itens.filter((x) => !vigente.itens.some((it) => it.tipo === x.tipo)).forEach((x) => vigente.itens.push({ ...x, situacao: x.modalidade === 'condicional' ? 'em_prazo' : 'aplicada', porRecurso: f.row }));
         }
+        // Resumo para a linha do recurso: "advertência mantida",
+        // "reformada em parte: multa afastada; advertência mantida".
+        const ficaram = vigente.itens.filter((it) => it.situacao !== 'sem_efeito').map((it) => it.tipo);
+        const sairam = antes.filter((t) => !ficaram.includes(t));
+        const entraram = ficaram.filter((t) => !antes.includes(t));
+        const mantidas = ficaram.filter((t) => antes.includes(t) && !alterados.includes(t));
+        if (r.resultado === 'mantida') d.efeito = sxComAdjetivo(antes, 'mantid') || 'mantida';
+        else if (r.resultado === 'indefinido') d.efeito = SX_RESULTADOS_RECURSO.indefinido;
+        else d.efeito = `${SX_RESULTADOS_RECURSO[r.resultado]}: ${[sxComAdjetivo(sairam, 'afastad'), sxComAdjetivo(alterados, 'alterad'), sxComAdjetivo(entraram, 'incluíd'), sxComAdjetivo(mantidas, 'mantid')].filter(Boolean).join('; ') || 'valores alterados'}`;
+        // As sanções como ficaram depois deste recurso.
+        d.itensDepois = vigente.itens.filter((it) => it.situacao).map((it) => ({ ...it }));
         vigente.recursos = (vigente.recursos || []).concat([d]);
+        vigente.resultadoRecurso = r.resultado;
         return;
       }
       if (f.papel === 'execucao') {
@@ -624,6 +679,7 @@ function sxResolverCaso(c) {
         if (!d.finalizada) { d.efeito = 'cumprimento pendente'; return; }
         const afetadas = vigente ? vigente.itens.filter((it) => it.situacao === 'em_prazo') : [];
         afetadas.forEach((it) => { it.situacao = 'sem_efeito'; it.motivo = 'cumprimento'; it.alteradoPor = f.row; });
+        d.itensDepois = afetadas.map((it) => ({ ...it }));
         d.efeito = afetadas.length ? `cumprimento: ${afetadas.map((it) => sxMinusculo(SX_TIPOS[it.tipo].rotulo)).join(', ')} sem efeito` : 'cumprimento registrado';
       }
     });
@@ -641,10 +697,25 @@ function sxResolverCaso(c) {
     p.desfecho = vigente && !vigente.itens.length ? vigente.desfecho : null;
     p.afastadaEmRecurso = !!vigente && vigente.itens.length > 0 && vigente.itens.every((it) => it.situacao === 'sem_efeito' && it.motivo === 'recurso');
 
+    // Em recurso: há etapa do rito recursal (Recurso Ordinário, Admissão de
+    // Recurso, Pedido de Reconsideração...) depois da decisão de 1ª instância
+    // e nenhum recurso julgado depois dela.
+    if (vigente) {
+      const julgados = p.filhos.filter((f) => f.papel === 'recurso' && isFinalizada(f.row)).map((f) => f.row);
+      const recursais = p.rows.filter((r) => (ehEtapaRecursal(r.etapa) || ehReconsideracao(r.etapa)) && sxAntes(vigente.row, r)
+        && !julgados.includes(r));
+      p.emRecurso = recursais.some((r) => !julgados.some((j) => sxAntes(r, j)));
+      // Resultado do último recurso julgado sobre a decisão em vigor.
+      p.resultadoRecurso = vigente.resultadoRecurso || '';
+      vigente.emRecurso = p.emRecurso;
+      vigente.mantidaEmRecurso = !p.emRecurso && p.resultadoRecurso === 'mantida';
+      vigente.alteradaEmRecurso = !p.emRecurso && (p.resultadoRecurso === 'reformada' || p.resultadoRecurso === 'reformada_parte');
+    }
+
     // Órgão e relator: de cada decisão.
     const todas = [...primeiras, ...primeiras.flatMap((d) => d.filhos)];
     todas.forEach((d) => {
-      d.relatoria = sxRelatoriaDecisao(d.row, p);
+      d.relatoria = sxRelatoriaDecisao(d.row, p, d.alvo && d.alvo.row);
       d.orgao = d.classe === 'ordem' ? 'Ordem de Cumprimento' : sxOrgaoDaDecisao(d.row, d.relatoria);
       d.processoChave = p.chave;
       d.recursoEmAndamento = d === vigente && p.recursoEmAndamento;
@@ -670,7 +741,7 @@ function sxArvore(resolvido) {
   const quem = (d) => (d.classe === 'ordem' ? '' : [d.orgao, d.relatoria && d.relatoria.rotulo].filter(Boolean).join(' · '));
   const quando = (d) => `${sxIdCurto(d.row)} de ${d.data || 'sem data'}`;
   resolvido.processos.forEach((p) => {
-    const estado = p.vigente ? (p.comSancao ? 'com sanção' : (p.afastadaEmRecurso ? 'sanção afastada em recurso' : 'sem sanção')) : (p.pendente ? 'decisão pendente' : 'sem decisão');
+    const estado = (p.vigente ? (p.comSancao ? 'com sanção' : (p.afastadaEmRecurso ? 'sanção afastada em recurso' : 'sem sanção')) : (p.pendente ? 'decisão pendente' : 'sem decisão')) + (p.emRecurso ? ', em recurso' : '');
     linhas.push({ nivel: 0, texto: `${p.rotulo}: ${estado}`, alerta: false });
     p.decisoes.forEach((d) => {
       const efeito = !d.finalizada || d.prevista ? 'prevista, ainda não finalizada'
