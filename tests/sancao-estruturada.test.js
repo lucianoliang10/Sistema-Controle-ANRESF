@@ -476,3 +476,22 @@ test('recurso reformado em parte pela redução da multa', () => {
   assert.equal(r.decisoes[1].efeito, 'reformada em parte: multa alterada; advertência mantida');
   assert.deepEqual(itensDe(primeira(r)), ['advertencia:direta:aplicada', 'multa:direta:aplicada:50000']);
 });
+
+test('reclassificação: Decisão da Presidência "Alteração de PSS para PSO" liga o acórdão PSO ao auto PSS, sem ambiguidade', () => {
+  const r = resolver([
+    e(94, 1, 'Auto de Infração - PSS', '02/06/2026', { id: '018/2026', sancao: 'Advertência' }),
+    e(94, 2, 'Decisão da Presidência', '15/07/2026', { sancao: 'Alteração de PSS para PSO' }),
+    e(94, 3, 'Despacho do Relator', '12/08/2026', { responsavel: 'Pedro Henrique' }),
+    e(94, 4, 'Acórdão - PSO', '21/08/2026', { turma: 'Turma 02', sancao: 'Advertência' }),
+  ]);
+  assert.equal(r.processos.length, 1);
+  assert.equal(r.processos[0].rotulo, 'Auto PSS 018/2026 (reclassificado para PSO)');
+  assert.deepEqual(j(r.atribuicao), []);
+  assert.deepEqual(Array.from(r.decisoes, (d) => d.papel), ['primeira'], 'a decisão da Presidência não é decisão sobre a sanção');
+  assert.equal(r.decisoes[0].relatoria.rotulo, 'Pedro Henrique Martins de Araújo Filho');
+});
+
+test('Pedido de Reconsideração em PSS sumário: sem relatoria, sem alerta', () => {
+  const r = resolver([e(97, 1, 'Auto de Infração - PSS', '01/05/2026'), e(97, 2, 'Acórdão - PSS', '29/05/2026', { sancao: 'Advertência', turma: 'Turma 01' }), e(97, 3, 'Pedido de Reconsideração', '13/07/2026', { turma: 'Turma 01', sancao: 'Pedido indeferido' })]);
+  assert.deepEqual([r.decisoes[1].orgao, r.decisoes[1].relatoria.rotulo, r.decisoes[1].relatoria.alerta, r.decisoes[1].efeito], ['1ª Turma', 'Sem relatoria – PSS sumário', false, 'advertência mantida']);
+});

@@ -453,7 +453,9 @@ function sxRelatoriaDecisao(row, processo, recorrida) {
   const comNome = despachos.slice().reverse().find((r) => String(r.responsavel || '').trim());
   if (comNome) { const nome = sxNomeRelator(comNome.responsavel); return { tipo: 'relator', nome, rotulo: nome, alerta: false }; }
   if (despachos.length) return { tipo: 'nao_registrado', nome: '', rotulo: SX_RELATORIA.nao_registrado, alerta: true, motivo: 'Despacho do Relator sem o nome do relator' };
-  if (!recurso && (serieSancao(row.etapa) === 'PSS' || processo.sufixo === 'PSS')) return { tipo: 'pss_sumario', nome: '', rotulo: SX_RELATORIA.pss_sumario, alerta: false };
+  // PSS sumário não tem relator: nem no acórdão nem no Pedido de
+  // Reconsideração, que volta à mesma turma.
+  if ((!recurso || ehReconsideracao(row.etapa)) && (serieSancao(row.etapa) === 'PSS' || processo.sufixo === 'PSS')) return { tipo: 'pss_sumario', nome: '', rotulo: SX_RELATORIA.pss_sumario, alerta: false };
   return { tipo: 'nao_registrado', nome: '', rotulo: SX_RELATORIA.nao_registrado, alerta: true, motivo: recurso ? 'Sem Despacho do Relator no rito recursal' : 'Sem Despacho do Relator no processo' };
 }
 
@@ -527,6 +529,12 @@ function sxResolverCaso(c) {
         anexar(p, row);
         abertos.push(p);
         return;
+      }
+      // "Alteração de PSS para PSO" (Decisão da Presidência): o auto PSS
+      // aberto passa a seguir o rito PSO e casa com o acórdão PSO.
+      if (classe === 'presidencia' && /\bpss para pso\b/.test(sxChave(row.sancao))) {
+        const pss = abertos.slice().reverse().find((x) => x.sufixo === 'PSS');
+        if (pss) { pss.sufixo = 'PSO'; pss.reclassificado = true; pss.rotulo = `${pss.rotulo} (reclassificado para PSO)`; anexar(pss, row); return; }
       }
       let papel = '';
       if (classe === 'acordao') papel = 'primeira';
