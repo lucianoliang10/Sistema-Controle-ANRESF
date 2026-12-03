@@ -1,5 +1,6 @@
-// Painéis do grupo "Indicadores": os três indicadores do RSSF (Resultado da
-// operação, Custo com elenco, Endividamento). O painel "Base de dados" e a
+// Pilares › Indicadores, em abas (barra em js/panels/pilares.js): os três
+// indicadores do RSSF (Resultado da operação, Custo com elenco, Endividamento)
+// e a Base de dados. O painel "Base de dados" e a
 // importação da planilha ficam em indicadores-base.js; as fórmulas e o motor,
 // em js/indicadores-formulas.js.
 //
@@ -927,7 +928,7 @@ async function renderIndicadores(painelId) {
 }
 
 function indIrParaPainel(painelId) {
-  const nav = document.querySelector(`.nav-item[data-panel="${painelId}"]`);
+  const nav = typeof pilarNavDoPainel === 'function' ? pilarNavDoPainel(painelId) : document.querySelector(`.nav-item[data-panel="${painelId}"]`);
   if (nav && typeof activatePanel === 'function') activatePanel(painelId, nav);
   renderIndicadores(painelId);
 }

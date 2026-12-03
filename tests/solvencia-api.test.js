@@ -65,7 +65,7 @@ test('lista: os ciclos em ordem, sem as linhas, e o perfil de quem pede', async 
   assert.equal(r.dados.perfil, 'analista');
   assert.deepEqual(r.dados.ciclos.map((c) => c.corte), ['2026-02-28', '2026-06-30']);
   r.dados.ciclos.forEach((c) => assert.equal('dados' in c, false));
-  assert.deepEqual(log.pedidos, ['GET solvencia_ciclos?select=corte,arquivo,resumo,importado_em,importado_por&order=corte.asc'], 'a lista não pede a coluna com a base');
+  assert.deepEqual(log.pedidos, ['GET solvencia_ciclos?select=corte,arquivo,resumo,importado_em,importado_por,elenco&order=corte.asc'], 'a lista não pede a coluna com a base; a folha, pequena, vem junto');
 });
 
 test('lista: tabela ainda não criada vira aviso, não erro', async () => {
