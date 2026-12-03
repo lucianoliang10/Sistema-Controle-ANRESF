@@ -11,7 +11,8 @@
 //     regularizar no prazo);
 //   * valor: em reais na multa; número de pontos na dedução de pontos;
 //   * prazo: texto ("45 dias corridos"), quando o texto da etapa traz;
-//   * situacao: aplicada | em_prazo | cumprida | executada | sem_efeito.
+//   * situacao: aplicada | em_prazo | executada | sem_efeito (gravações
+//     antigas podem trazer "cumprida", que continua aceita).
 // Desfecho sem sanção não é item: vai em `desfecho` (arquivamento |
 // indeferimento | sem_sancao).
 //
@@ -21,19 +22,20 @@
 // texto da etapa for o mesmo que ela leu (`sancoes_fonte`): se alguém mudar o
 // texto depois, a etapa volta a ser lida do texto.
 //
-// A SITUAÇÃO depende do caso inteiro e muda com o tempo, então é sempre
-// recalculada na leitura (sxResolverCaso):
-//   * item direto da decisão em vigor → aplicada (em vigor);
-//   * item condicional → em_prazo, até o caso ter
-//       - Ordem de Cumprimento com a mesma medida → executada;
-//       - em denúncia, Decisão da Presidência com Transferban → executada;
-//       - Certificação de Cumprimento → cumprida;
-//   * item de decisão substituída por outra posterior do mesmo processo
-//     (Plenário, Reconsideração, novo acórdão) → sem_efeito.
+// A SITUAÇÃO depende do processo inteiro e muda com o tempo, então é sempre
+// recalculada na leitura (sxResolverCaso, mais abaixo):
+//   * item direto da decisão de 1ª instância → aplicada (em vigor);
+//   * item condicional → em_prazo, até o processo ter
+//       - execução (Ordem de Cumprimento, ou Decisão da Presidência que
+//         executa a medida) → executada;
+//       - cumprimento (Decisão da Presidência após a Certificação de
+//         Cumprimento) → sem_efeito, motivo cumprimento (continua contando);
+//   * recurso que afasta → sem_efeito, motivo recurso (deixa de contar).
 // Sanção "prevista" (decisão ainda não finalizada, ou texto com "prevista")
 // não conta como aplicada.
 //
-// Relatoria e turma também são derivadas (sxRelatoria, sxOrgaoDaDecisao).
+// Órgão, turma e relator são de cada decisão (sxRelatoriaDecisao,
+// sxOrgaoDaDecisao).
 //
 // Usa funções globais de js/panels/operacional.js (ehAcordao,
 // processosSancionadoresDoCaso...) e de js/arrecadacao.js; a leitura do texto
@@ -55,13 +57,19 @@ const SX_SITUACOES = {
   executada: 'Executada',
   aplicada: 'Em vigor',
   em_prazo: 'Condicional em prazo',
-  cumprida: 'Cumprida pelo clube',
   sem_efeito: 'Sem efeito',
 };
+// Por que a sanção ficou sem efeito: afastada em recurso, cumprida pelo
+// clube (Decisão da Presidência após a Certificação de Cumprimento) ou
+// decisão substituída por outra de 1ª instância do mesmo processo.
+const SX_MOTIVOS_SEM_EFEITO = { recurso: 'afastada em recurso', cumprimento: 'cumprida pelo clube', substituida: 'decisão substituída' };
 const SX_ORDEM_SITUACOES = Object.keys(SX_SITUACOES);
 // Situações que fazem do processo um "processo com sanção" (a decisão aplicou
 // sanção; o que aconteceu depois não apaga isso).
-const SX_SITUACOES_COM_SANCAO = ['executada', 'aplicada', 'em_prazo', 'cumprida'];
+const SX_SITUACOES_COM_SANCAO = ['executada', 'aplicada', 'em_prazo'];
+// A sanção nasceu na decisão de 1ª instância e continua de pé (mesmo que já
+// cumprida pelo clube). Afastada em recurso não conta.
+function sxItemConta(it) { return !!it && (SX_SITUACOES_COM_SANCAO.includes(it.situacao) || (it.situacao === 'sem_efeito' && it.motivo === 'cumprimento')); }
 const SX_DESFECHOS = { arquivamento: 'Arquivamento', indeferimento: 'Indeferimento', sem_sancao: 'Sem sanção' };
 
 // Relatores e turmas. Quando o acórdão não traz a turma, ela sai daqui.
@@ -78,10 +86,10 @@ const SX_ORGAOS = ['1ª Turma', '2ª Turma', 'Presidência', 'Plenário', 'Turma
 const SX_RELATORIA = {
   presidencia: 'Sem relatoria – Presidência',
   pss_sumario: 'Sem relatoria – PSS sumário',
-  sem_despacho: 'Sem relatoria – sem despacho do relator',
+  nao_registrado: 'Relator não registrado',
   aguardando: 'Aguardando distribuição',
-  sem_cadastro: 'Relator não lançado',
 };
+const SX_PAPEIS = { primeira: '1ª instância', recurso: 'Recurso', execucao: 'Execução', cumprimento: 'Cumprimento' };
 
 // ---------- leitura do texto ----------
 
@@ -217,7 +225,7 @@ function sxItemValido(item) {
   if (!SX_TIPOS[item.tipo] || !SX_MODALIDADES.includes(item.modalidade)) return false;
   if (item.valor !== null && item.valor !== undefined && !(typeof item.valor === 'number' && Number.isFinite(item.valor) && item.valor >= 0)) return false;
   if (item.prazo !== null && item.prazo !== undefined && (typeof item.prazo !== 'string' || item.prazo.length > 80)) return false;
-  if (item.situacao !== null && item.situacao !== undefined && !SX_SITUACOES[item.situacao]) return false;
+  if (item.situacao !== null && item.situacao !== undefined && !SX_SITUACOES[item.situacao] && item.situacao !== 'cumprida') return false;
   return true;
 }
 
@@ -319,23 +327,6 @@ function sxTurmaNormal(turma) {
   return String(turma).trim();
 }
 
-// Relatoria de um processo: o relator, ou o motivo de não haver relator.
-// { tipo: 'relator'|'presidencia'|'pss_sumario'|'sem_despacho'|'aguardando'|'sem_cadastro', nome, rotulo, alerta }
-function sxRelatoria(rowsDoCaso, processo, decisao) {
-  const n = normStatus((decisao && decisao.etapa) || '');
-  if (n.includes('presidencia') || (decisao && ehIndeferimento(decisao.etapa))) return { tipo: 'presidencia', nome: '', rotulo: SX_RELATORIA.presidencia, alerta: false };
-  const recursal = !!(decisao && ehEtapaRecursal(decisao.etapa));
-  const despachos = (rowsDoCaso || []).filter((r) => ehDespachoRelator(r.etapa) && ehEtapaRecursal(r.etapa) === recursal);
-  if (despachos.length) {
-    const comNome = despachos.find((r) => String(r.responsavel || '').trim());
-    if (comNome) { const nome = sxNomeRelator(comNome.responsavel); return { tipo: 'relator', nome, rotulo: nome, alerta: false }; }
-    return { tipo: 'sem_cadastro', nome: '', rotulo: SX_RELATORIA.sem_cadastro, alerta: true, despacho: despachos[0] };
-  }
-  if (processo === 'PSS') return { tipo: 'pss_sumario', nome: '', rotulo: SX_RELATORIA.pss_sumario, alerta: false };
-  if (!(rowsDoCaso || []).some((r) => ehDespachoDistribuicao(r.etapa))) return { tipo: 'aguardando', nome: '', rotulo: SX_RELATORIA.aguardando, alerta: false };
-  return { tipo: 'sem_despacho', nome: '', rotulo: SX_RELATORIA.sem_despacho, alerta: false };
-}
-
 // Órgão que decidiu: Presidência, Plenário ou a turma (da etapa ou, sem ela,
 // a do relator).
 function sxOrgaoDaDecisao(row, relatoria) {
@@ -359,149 +350,371 @@ function sxIdCurto(row) {
   return num ? `${tipo} ${num}` : tipo;
 }
 
-// ---------- o caso inteiro ----------
+// ---------- o caso inteiro: processos e decisões ----------
+//
+// Caso → processos sancionadores → decisões.
+//   * Processo sancionador = um Auto de Infração (PSS, PSO ou sem sufixo).
+//     Caso sem auto (denúncia) tem um processo implícito.
+//   * Cada etapa pertence a um processo: primeiro pelo ramo (as etapas de um
+//     ramo seguem o auto do próprio ramo ou, sem ele, o processo da etapa de
+//     onde o ramo saiu); depois pela ordem: o último auto anterior ainda sem
+//     decisão de 1ª instância. Acórdão PSS casa com auto PSS; acórdão PSO, com
+//     auto PSO ou sem sufixo.
+//   * Papel de cada decisão: 1ª instância (acórdão da turma, ou Decisão da
+//     Presidência que decide o mérito), recurso (Plenário, Pedido de
+//     Reconsideração), execução (Ordem de Cumprimento, ou Decisão da
+//     Presidência que executa medida condicional) e cumprimento (Decisão da
+//     Presidência após Certificação de Cumprimento). Recurso, execução e
+//     cumprimento alteram a decisão de 1ª instância do mesmo processo.
+//   * A sanção nasce na 1ª instância; o resto só muda a situação dela.
+
+// "Exclusão do PARF-B" → "exclusão do PARF-B", para o meio da frase.
+function sxMinusculo(rotulo) { return rotulo.charAt(0).toLowerCase() + rotulo.slice(1); }
 
 function sxMs(row) { return typeof opMs === 'function' ? opMs((row && (row.dataEnvio || row.dataEtapa)) || '') : 0; }
-function sxAntes(a, b) { return (sxMs(a) - sxMs(b)) || ((Number(a.ordem) || 0) - (Number(b.ordem) || 0)); }
+function sxOrdem(row) { return Number(row && row.ordem) || 0; }
 function sxEhCertificacao(row) { const n = normStatus((row && row.etapa) || ''); return n.includes('certifica') && n.includes('cumpriment'); }
 function sxEhAguardando(row) { return normStatus((row && row.statusEtapa) || '').startsWith('aguardando'); }
 
+// O que a etapa é, pelo nome.
+function sxClasse(row) {
+  const nome = (row && row.etapa) || '';
+  const n = normStatus(nome);
+  if (ehAutoInfracao(nome)) return 'auto';
+  if (typeof arrTipoEtapa === 'function' && arrTipoEtapa(nome) === 'cumprimento') return 'ordem';
+  if (sxEhCertificacao(row)) return 'certificacao';
+  if (n.includes('despacho')) return 'outra';
+  if (ehReconsideracao(nome) || ehPlenario(nome) || (n.includes('acordao') && ehEtapaRecursal(nome))) return 'recurso';
+  if (ehIndeferimento(nome) || n.includes('presidencia')) return 'presidencia';
+  if (n.includes('acordao')) return 'acordao';
+  return 'outra';
+}
+
+function sxRotuloProcesso(auto, sufixo) {
+  if (!auto) return 'Processo sem auto de infração';
+  return `Auto ${sufixo ? `${sufixo} ` : 'de Infração '}${String(auto.id || '').trim() || 's/nº'}`.replace(/\s+/g, ' ').trim();
+}
+
+// Resultado de um recurso sobre as sanções da 1ª instância.
+// { efeito: 'mantida'|'afastada'|'reformada'|'indefinido', itens }
+function sxEfeitoRecurso(row, itensOriginais) {
+  const texto = String((row && row.sancao) || '').trim();
+  const k = sxChave(texto);
+  const lido = sxLerTexto(texto);
+  if (!texto) return { efeito: 'indefinido', itens: [], motivo: 'Recurso finalizado sem o resultado escrito na sanção' };
+  if (/\b(?:desprovid|improvid|nao provid|negad|mantid|nao conhec|rejeitad|indeferid)/.test(k)) return { efeito: 'mantida', itens: [] };
+  if (!lido.itens.length && (lido.desfecho || /\b(?:afastad|anulad|absolvid|cancelad|reformad[ao] para afastar)/.test(k))) return { efeito: 'afastada', itens: [] };
+  if (lido.itens.length) {
+    const antes = new Set(itensOriginais.map((it) => it.tipo));
+    const depois = new Set(lido.itens.map((it) => it.tipo));
+    const iguais = antes.size === depois.size && Array.from(antes).every((t) => depois.has(t));
+    return { efeito: iguais ? 'mantida' : 'reformada', itens: lido.itens };
+  }
+  return { efeito: 'indefinido', itens: [], motivo: `Resultado do recurso não reconhecido: "${texto}"` };
+}
+
+// Relatoria de uma decisão: o relator do mesmo processo (o do rito recursal,
+// no Plenário), ou o motivo de não haver relator.
+// { tipo: 'relator'|'presidencia'|'pss_sumario'|'nao_registrado'|'aguardando'|'nenhuma', nome, rotulo, alerta }
+function sxRelatoriaDecisao(row, processo) {
+  const classe = sxClasse(row);
+  if (classe === 'ordem') return { tipo: 'nenhuma', nome: '', rotulo: '', alerta: false };
+  if (classe === 'presidencia') return { tipo: 'presidencia', nome: '', rotulo: SX_RELATORIA.presidencia, alerta: false };
+  const recursal = ehEtapaRecursal(row.etapa) && !ehReconsideracao(row.etapa);
+  const despachos = processo.rows.filter((r) => ehDespachoRelator(r.etapa) && ehEtapaRecursal(r.etapa) === recursal);
+  const comNome = despachos.find((r) => String(r.responsavel || '').trim());
+  if (comNome) { const nome = sxNomeRelator(comNome.responsavel); return { tipo: 'relator', nome, rotulo: nome, alerta: false }; }
+  if (despachos.length) return { tipo: 'nao_registrado', nome: '', rotulo: SX_RELATORIA.nao_registrado, alerta: true, motivo: 'Despacho do Relator sem o nome do relator' };
+  if (!recursal && (serieSancao(row.etapa) === 'PSS' || processo.sufixo === 'PSS')) return { tipo: 'pss_sumario', nome: '', rotulo: SX_RELATORIA.pss_sumario, alerta: false };
+  return { tipo: 'nao_registrado', nome: '', rotulo: SX_RELATORIA.nao_registrado, alerta: true, motivo: recursal ? 'Sem Despacho do Relator no rito recursal' : 'Sem Despacho do Relator no processo' };
+}
+
+// Relatoria de um processo ainda sem decisão.
+function sxRelatoriaPendente(processo) {
+  const despachos = processo.rows.filter((r) => ehDespachoRelator(r.etapa) && !ehEtapaRecursal(r.etapa));
+  const comNome = despachos.find((r) => String(r.responsavel || '').trim());
+  if (comNome) { const nome = sxNomeRelator(comNome.responsavel); return { tipo: 'relator', nome, rotulo: nome, alerta: false }; }
+  if (!processo.rows.some((r) => ehDespachoDistribuicao(r.etapa))) return { tipo: processo.sufixo === 'PSS' ? 'pss_sumario' : 'aguardando', nome: '', rotulo: processo.sufixo === 'PSS' ? SX_RELATORIA.pss_sumario : SX_RELATORIA.aguardando, alerta: false };
+  return { tipo: 'nao_registrado', nome: '', rotulo: SX_RELATORIA.nao_registrado, alerta: despachos.length > 0 };
+}
+
+// Uma decisão (etapa) já lida, ainda sem papel definido.
+function sxNovaDecisao(row, c) {
+  const leitura = sxClasse(row) === 'ordem' ? sxLerEtapa({ ...row }) || { origem: 'texto', ...sxItensDaOrdem(row) } : (sxLerEtapa(row) || { origem: 'texto', ...sxLerTexto(row.sancao) });
+  const d = {
+    row, classe: sxClasse(row), caso: c.caso, clube: c.clube, serie: c.serie, origem: c.origem,
+    ms: sxMs(row), data: row.dataEnvio || row.dataEtapa || '', finalizada: isFinalizada(row), leitura, prevista: !!leitura.prevista,
+    itens: leitura.itens.map((it) => ({ ...it, situacao: null })), desfecho: leitura.desfecho, ambiguos: [], notas: (leitura.notas || []).slice(),
+    papel: '', alvo: null, filhos: [], efeito: '', substituida: false, processo: null,
+  };
+  (leitura.naoReconhecido || []).forEach((t) => d.ambiguos.push(`Texto não reconhecido: "${t}"`));
+  return d;
+}
+
 // Resolve um caso (um item de caseSummaries(): { caso, rows, clube, serie, origem }).
-// Devolve:
-//   decisoes: uma por etapa de decisão ou de ordem, com os itens já com situação;
-//   processos: um por processo sancionador, com os itens que ele aplicou
-//     (um por tipo, na situação mais forte) e a relatoria;
-//   ambiguos: o que não deu para ler com certeza.
+// Devolve { caso, processos, decisoes, ambiguos, atribuicao }.
 function sxResolverCaso(c) {
-  const rows = c.rows || [];
-  const processosAntigos = processosSancionadoresDoCaso(c);
-  const processoDoCaso = julgProcessoCaso(rows);
-  const chaveProcesso = (row) => serieSancao(row.etapa) || ((ehEtapaRecursal(row.etapa) || ehIndeferimento(row.etapa) || ehReconsideracao(row.etapa)) && processoDoCaso) || 'Sem PSS/PSO';
-  const ehDenuncia = normStatus(c.origem).includes('denuncia');
-  const ordemDoCaso = (rows.find((r) => sxTipoEtapa(r) === 'ordem' && typeof arrDaLinha === 'function' && arrDaLinha(r) && arrDaLinha(r).multa) || null);
+  const rows = (c.rows || []).slice();
+  const ambiguidades = []; // atribuição de etapas a processos
+  const processos = [];
+  const doRow = new Map(); // row -> processo
+  const novoProcesso = (auto, lane) => {
+    const sufixo = auto ? serieSancao(auto.etapa) : null;
+    const p = { caso: c.caso, clube: c.clube, serie: c.serie, origem: c.origem, auto, sufixo, lane, rotulo: sxRotuloProcesso(auto, sufixo), rows: [], primeiras: [], filhos: [], certificacoes: [] };
+    p.chave = `${c.caso}|${auto ? `a${auto.etapa_banco_id || auto.id}` : `i${processos.length}`}`;
+    processos.push(p);
+    return p;
+  };
+  const anexar = (p, row) => { p.rows.push(row); doRow.set(row, p); };
 
-  const decisoes = rows.map((row) => {
-    const tipo = sxTipoEtapa(row);
-    if (!tipo) return null;
-    const leitura = sxLerEtapa(row);
-    const d = {
-      row, tipo, caso: c.caso, clube: c.clube, serie: c.serie, origem: c.origem, processo: tipo === 'ordem' ? '' : chaveProcesso(row),
-      ms: sxMs(row), data: row.dataEnvio || row.dataEtapa || '', finalizada: isFinalizada(row), leitura,
-      itens: leitura.itens.map((it) => ({ ...it, situacao: null })), desfecho: leitura.desfecho, ambiguos: [], notas: leitura.notas.slice(),
-      vigente: false, substituida: false, executora: false, prevista: leitura.prevista,
-    };
-    leitura.naoReconhecido.forEach((t) => d.ambiguos.push(`Texto não reconhecido: "${t}"`));
-    // Multa sem valor: o valor da Ordem de Cumprimento do caso; sem ela, ambíguo.
-    d.itens.filter((it) => it.tipo === 'multa' && !it.valor).forEach((it) => {
-      if (tipo === 'decisao' && ordemDoCaso) { it.valor = arrDaLinha(ordemDoCaso).multa; d.notas.push('Valor da multa tirado da Ordem de Cumprimento do caso'); }
-      else d.ambiguos.push('Multa sem valor, e o caso não tem Ordem de Cumprimento com valor');
+  // Faixas: a principal (sem ramo) e uma por ramo, cada uma pela ordem.
+  const faixas = new Map();
+  rows.forEach((r) => { const k = r.ramo ? String(r.ramo) : ''; if (!faixas.has(k)) faixas.set(k, []); faixas.get(k).push(r); });
+  faixas.forEach((lista) => lista.sort((a, b) => (sxOrdem(a) - sxOrdem(b)) || (Number(a.etapa_banco_id) || 0) - (Number(b.etapa_banco_id) || 0)));
+  const porId = new Map(rows.map((r) => [String(r.etapa_banco_id), r]));
+  const textoId = (row) => `${row.etapa}${row.id ? ` ${row.id}` : ''}`;
+
+  // Decisão da Presidência: executa (medidas que eram condicionais na 1ª
+  // instância do processo), cumpre (depois da certificação) ou decide o mérito.
+  const papelPresidencia = (row, ultimo) => {
+    if (ehIndeferimento(row.etapa)) return 'primeira';
+    const lido = sxLerTexto(row.sancao);
+    const vig = ultimo && ultimo.primeiras[ultimo.primeiras.length - 1];
+    if (ultimo && ultimo.certificacoes.length) return 'cumprimento';
+    if (vig && lido.itens.length && lido.itens.every((it) => sxLerTexto(vig.sancao).itens.some((x) => x.tipo === it.tipo && x.modalidade === 'condicional'))) return 'execucao';
+    if (!lido.itens.length && !lido.desfecho) return 'administrativa';
+    return 'primeira';
+  };
+
+  const percorrer = (lista, contexto) => {
+    const abertos = contexto.abertos.slice();
+    let ultimo = contexto.ultimo;
+    let preambulo = [];
+    const temAutoNaFaixa = lista.some((r) => sxClasse(r) === 'auto');
+    lista.forEach((row) => {
+      const classe = sxClasse(row);
+      if (classe === 'auto') {
+        const p = novoProcesso(row, contexto.chave);
+        preambulo.forEach((r) => anexar(p, r)); preambulo = [];
+        anexar(p, row);
+        abertos.push(p);
+        return;
+      }
+      let papel = '';
+      if (classe === 'acordao') papel = 'primeira';
+      if (classe === 'presidencia') papel = papelPresidencia(row, ultimo);
+      if (papel === 'primeira') {
+        const suf = serieSancao(row.etapa);
+        const candidatos = abertos.filter((p) => (suf === 'PSS' ? p.sufixo === 'PSS' : suf === 'PSO' ? (p.sufixo === 'PSO' || !p.sufixo) : true));
+        let p = candidatos[candidatos.length - 1] || null;
+        if (candidatos.length > 1) ambiguidades.push({ caso: c.caso, clube: c.clube, motivo: `${textoId(row)}: há ${candidatos.length} autos abertos que servem (${candidatos.map((x) => x.rotulo).join(', ')}); foi ligado ao último, ${p.rotulo}.` });
+        if (!p && abertos.length) {
+          p = abertos[abertos.length - 1];
+          ambiguidades.push({ caso: c.caso, clube: c.clube, motivo: `${textoId(row)} (${suf || 'sem sufixo'}) foi ligado a ${p.rotulo}, de sufixo diferente. Pode ser reclassificação.` });
+        }
+        if (!p && ultimo && (temAutoNaFaixa || ultimo.auto)) {
+          p = ultimo;
+          ambiguidades.push({ caso: c.caso, clube: c.clube, motivo: `${textoId(row)}: o ${p.rotulo} já tinha decisão de 1ª instância. Foi tratada como nova decisão do mesmo processo, que substitui a anterior.` });
+        }
+        if (!p) { p = novoProcesso(null, contexto.chave); preambulo.forEach((r) => anexar(p, r)); preambulo = []; }
+        anexar(p, row);
+        p.primeiras.push(row);
+        const i = abertos.indexOf(p); if (i >= 0) abertos.splice(i, 1);
+        ultimo = p;
+        return;
+      }
+      if (classe === 'recurso' || classe === 'ordem' || classe === 'certificacao' || papel === 'execucao' || papel === 'cumprimento') {
+        const p = ultimo || abertos[abertos.length - 1] || null;
+        if (!p) { ambiguidades.push({ caso: c.caso, clube: c.clube, motivo: `${textoId(row)} não tem decisão de 1ª instância anterior a que se ligar.` }); preambulo.push(row); return; }
+        anexar(p, row);
+        if (classe === 'certificacao') p.certificacoes.push(row);
+        else p.filhos.push({ row, papel: classe === 'recurso' ? 'recurso' : (classe === 'ordem' ? 'execucao' : papel) });
+        return;
+      }
+      // Instrução (despachos, pareceres, defesas) e decisão administrativa da
+      // Presidência: ficam com o último auto aberto, ou com o último decidido.
+      const p = abertos[abertos.length - 1] || ultimo;
+      if (p) anexar(p, row); else preambulo.push(row);
     });
-    if (tipo === 'decisao' && d.finalizada && !d.itens.length && !d.desfecho && !leitura.naoReconhecido.length) d.ambiguos.push('Decisão finalizada sem sanção nem desfecho escrito');
-    return d;
-  }).filter(Boolean);
+    return { abertos, ultimo };
+  };
 
-  // Decisão em vigor de cada processo: a mesma que o painel antigo usa. Quando
-  // ela é a Decisão da Presidência que só executa o bloqueio, a decisão em
-  // vigor é a anterior, a que trouxe o transfer ban condicional.
-  const valendo = (d) => d.tipo === 'decisao' && d.finalizada && !d.prevista;
-  const decisaoDaLinha = new Map(decisoes.map((d) => [d.row, d]));
-  decisoes.filter(valendo).forEach((d) => {
-    const n = normStatus(d.row.etapa);
-    const soTb = d.itens.length > 0 && d.itens.every((it) => it.tipo === 'transfer_ban' && it.modalidade === 'direta');
-    const anteriorComTb = decisoes.some((o) => o !== d && valendo(o) && sxAntes(o.row, d.row) < 0 && o.itens.some((it) => it.tipo === 'transfer_ban' && it.modalidade === 'condicional'));
-    if (ehDenuncia && n.includes('presidencia') && soTb && anteriorComTb) d.executora = true;
-  });
-  const vigentes = new Set();
-  const vigenteDoProcesso = new Map();
-  processosAntigos.forEach((p) => {
-    if (!p.acordao || !p.decisaoFinalizada) return;
-    let d = decisaoDaLinha.get(p.acordao);
-    if (d && d.executora) d = decisoes.filter((o) => valendo(o) && !o.executora && o.processo === d.processo && sxAntes(o.row, d.row) < 0).sort((a, b) => sxAntes(b.row, a.row))[0] || d;
-    if (d) { d.vigente = true; vigentes.add(d); vigenteDoProcesso.set(p, d); }
-  });
-  // Decisão finalizada que não é a em vigor do seu processo foi substituída
-  // por uma posterior (Plenário, Reconsideração, novo acórdão).
-  decisoes.filter(valendo).forEach((d) => { if (!d.vigente && !d.executora) d.substituida = true; });
+  // Faixa principal primeiro; depois cada ramo, a partir do processo da etapa
+  // de origem (um ramo pode sair de outro ramo).
+  const feitas = new Set();
+  const contextoDe = (lista) => {
+    const origem = porId.get(String(lista[0].ramo_origem_id || ''));
+    const p = origem ? doRow.get(origem) : null;
+    if (!p) return null;
+    const decidido = p.primeiras.length > 0 && p.primeiras.some((r) => sxOrdem(r) <= sxOrdem(origem) || r === origem);
+    return { abertos: decidido ? [] : [p], ultimo: decidido ? p : (p.primeiras.length ? p : null) };
+  };
+  if (faixas.has('')) { percorrer(faixas.get(''), { abertos: [], ultimo: null, chave: '' }); feitas.add(''); }
+  for (let volta = 0; volta < faixas.size + 1; volta += 1) {
+    faixas.forEach((lista, k) => {
+      if (feitas.has(k)) return;
+      const ctx = contextoDe(lista);
+      if (!ctx && lista[0].ramo_origem_id && porId.has(String(lista[0].ramo_origem_id)) && volta < faixas.size) return; // origem ainda não resolvida
+      if (!ctx && lista[0].ramo_origem_id && !lista.some((r) => sxClasse(r) === 'auto')) ambiguidades.push({ caso: c.caso, clube: c.clube, motivo: `Ramo ${k}: a etapa de origem não foi encontrada; as etapas do ramo foram lidas sozinhas.` });
+      percorrer(lista, { ...(ctx || { abertos: [], ultimo: null }), chave: k });
+      feitas.add(k);
+    });
+  }
 
-  vigentes.forEach((d) => d.itens.forEach((it) => { it.situacao = it.modalidade === 'condicional' ? 'em_prazo' : 'aplicada'; }));
-  decisoes.filter((d) => d.substituida).forEach((d) => d.itens.forEach((it) => { it.situacao = 'sem_efeito'; }));
+  // Decisões, papéis e efeitos, processo a processo.
+  const decisoes = [];
+  const ambiguosTexto = [];
+  processos.forEach((p) => {
+    const primeiras = p.primeiras.map((row) => { const d = sxNovaDecisao(row, c); d.papel = 'primeira'; d.processo = p; return d; });
+    const finalizadas = primeiras.filter((d) => d.finalizada && !d.prevista);
+    const vigente = finalizadas[finalizadas.length - 1] || null;
+    finalizadas.slice(0, -1).forEach((d) => { d.substituida = true; d.itens.forEach((it) => { it.situacao = 'sem_efeito'; it.motivo = 'substituida'; }); });
+    p.decisoes = primeiras;
+    p.vigente = vigente;
+    p.pendente = primeiras.find((d) => !d.finalizada) || null;
+    if (vigente) vigente.itens.forEach((it) => { it.situacao = it.modalidade === 'condicional' ? 'em_prazo' : 'aplicada'; });
 
-  // Execução: Ordens de Cumprimento (já expedidas) e a Decisão da Presidência
-  // que executa o bloqueio. Cada medida executa a condicional do mesmo tipo
-  // ainda em prazo; sem condicional, executa a sanção direta do mesmo tipo
-  // (a ordem cobra a multa que a decisão aplicou); sem nenhuma das duas, a
-  // medida conta sozinha.
-  const executoras = decisoes.filter((d) => (d.tipo === 'ordem' && d.itens.length && !sxEhAguardando(d.row)) || d.executora).sort((a, b) => sxAntes(a.row, b.row));
-  const emVigor = (fora) => Array.from(vigentes).filter((d) => d !== fora).flatMap((d) => d.itens.map((it) => ({ d, it })));
-  executoras.forEach((ex) => ex.itens.forEach((m) => {
-    m.situacao = 'executada';
-    const alvo = emVigor(ex).find(({ it }) => it.tipo === m.tipo && it.modalidade === 'condicional' && it.situacao === 'em_prazo')
-      || emVigor(ex).find(({ it }) => it.tipo === m.tipo && it.modalidade === 'direta' && it.situacao === 'aplicada');
-    if (alvo) {
-      alvo.it.situacao = 'executada';
-      alvo.it.executadaEm = ex.data;
-      alvo.it.executadaPor = ex.row;
-      alvo.it.valorExecutado = m.valor || alvo.it.valor || null;
-      m.absorvido = alvo.d;
-      return;
-    }
-    m.valorExecutado = m.valor || null;
-  }));
+    // Ordens do processo, para a multa sem valor.
+    const ordemComMulta = p.filhos.map((f) => f.row).find((r) => sxClasse(r) === 'ordem' && typeof arrDaLinha === 'function' && arrDaLinha(r) && arrDaLinha(r).multa);
+    primeiras.forEach((d) => d.itens.filter((it) => it.tipo === 'multa' && !it.valor).forEach((it) => {
+      if (ordemComMulta) { it.valor = arrDaLinha(ordemComMulta).multa; d.notas.push('Valor da multa tirado da Ordem de Cumprimento do processo'); }
+      else d.ambiguos.push('Multa sem valor, e o processo não tem Ordem de Cumprimento com valor');
+    }));
+    primeiras.forEach((d) => { if (d.finalizada && !d.itens.length && !d.desfecho && !d.leitura.naoReconhecido.length) d.ambiguos.push('Decisão finalizada sem sanção nem desfecho escrito'); });
 
-  // Certificação de Cumprimento: o clube regularizou; o que ainda estava em
-  // prazo foi cumprido.
-  const certificacao = rows.filter((r) => sxEhCertificacao(r) && isFinalizada(r)).sort(sxAntes).pop();
-  if (certificacao) emVigor().forEach(({ it }) => { if (it.situacao === 'em_prazo') { it.situacao = 'cumprida'; it.cumpridaEm = certificacao.dataEnvio || certificacao.dataEtapa || ''; } });
+    p.recursoEmAndamento = false;
+    p.filhos.sort((a, b) => (sxOrdem(a.row) - sxOrdem(b.row)) || (sxMs(a.row) - sxMs(b.row))).forEach((f) => {
+      const d = sxNovaDecisao(f.row, c);
+      d.papel = f.papel; d.processo = p; d.alvo = vigente || primeiras[primeiras.length - 1] || null;
+      if (d.alvo) d.alvo.filhos.push(d);
+      if (f.papel === 'recurso') {
+        if (!d.finalizada) { p.recursoEmAndamento = true; d.efeito = 'recurso em andamento'; return; }
+        if (!vigente) { d.efeito = 'recurso sem decisão de 1ª instância finalizada'; return; }
+        const r = sxEfeitoRecurso(f.row, vigente.itens);
+        d.efeito = { mantida: 'sanção mantida', afastada: 'sanção afastada', reformada: 'sanção reformada', indefinido: 'resultado a conferir' }[r.efeito];
+        d.resultadoRecurso = r.efeito;
+        if (r.motivo) d.ambiguos.push(r.motivo);
+        if (r.efeito === 'afastada') vigente.itens.forEach((it) => { if (it.situacao !== 'sem_efeito') { it.situacao = 'sem_efeito'; it.motivo = 'recurso'; it.alteradoPor = f.row; } });
+        if (r.efeito === 'reformada') {
+          const ficam = new Set(r.itens.map((x) => x.tipo));
+          vigente.itens.forEach((it) => { if (!ficam.has(it.tipo) && it.situacao !== 'sem_efeito') { it.situacao = 'sem_efeito'; it.motivo = 'recurso'; it.alteradoPor = f.row; } });
+          r.itens.filter((x) => !vigente.itens.some((it) => it.tipo === x.tipo)).forEach((x) => vigente.itens.push({ ...x, situacao: x.modalidade === 'condicional' ? 'em_prazo' : 'aplicada', porRecurso: f.row }));
+        }
+        vigente.recursos = (vigente.recursos || []).concat([d]);
+        return;
+      }
+      if (f.papel === 'execucao') {
+        if (sxClasse(f.row) === 'ordem' && sxEhAguardando(f.row)) { d.efeito = 'ordem ainda não expedida'; return; }
+        if (sxClasse(f.row) !== 'ordem' && !d.finalizada) { d.efeito = 'execução pendente'; return; }
+        const feitas = [];
+        d.itens.forEach((m) => {
+          m.situacao = 'executada';
+          const alvo = vigente && (vigente.itens.find((it) => it.tipo === m.tipo && it.modalidade === 'condicional' && it.situacao === 'em_prazo') || vigente.itens.find((it) => it.tipo === m.tipo && it.situacao === 'aplicada'));
+          if (alvo) {
+            alvo.situacao = 'executada'; alvo.executadaEm = d.data; alvo.executadaPor = f.row; alvo.valorExecutado = m.valor || alvo.valor || null;
+            m.absorvido = true; feitas.push(sxMinusculo(SX_TIPOS[m.tipo].rotulo));
+          } else {
+            d.ambiguos.push(`${SX_TIPOS[m.tipo].rotulo}: a execução não tem sanção correspondente na decisão de 1ª instância`);
+          }
+        });
+        d.efeito = feitas.length ? `executa ${feitas.join(', ')}` : 'execução sem sanção correspondente';
+        return;
+      }
+      if (f.papel === 'cumprimento') {
+        if (!d.finalizada) { d.efeito = 'cumprimento pendente'; return; }
+        const afetadas = vigente ? vigente.itens.filter((it) => it.situacao === 'em_prazo') : [];
+        afetadas.forEach((it) => { it.situacao = 'sem_efeito'; it.motivo = 'cumprimento'; it.alteradoPor = f.row; });
+        d.efeito = afetadas.length ? `cumprimento: ${afetadas.map((it) => sxMinusculo(SX_TIPOS[it.tipo].rotulo)).join(', ')} sem efeito` : 'cumprimento registrado';
+      }
+    });
+    if (p.certificacoes.length && vigente && vigente.itens.some((it) => it.situacao === 'em_prazo')) vigente.notas.push('Certificação de Cumprimento registrada; falta a Decisão da Presidência para encerrar as condicionais');
 
-  // Processos: os itens de cada um, um por tipo, na situação mais forte.
-  const ultimoProcesso = processosAntigos.filter((p) => p.acordao).sort((a, b) => sxMs(a.acordao) - sxMs(b.acordao)).map((p) => p.processo).pop() || (processosAntigos[0] && processosAntigos[0].processo) || 'Sem PSS/PSO';
-  const processos = processosAntigos.map((p) => {
-    const vigente = vigenteDoProcesso.get(p) || null;
-    const avulsas = p.processo === ultimoProcesso ? executoras.flatMap((ex) => ex.itens.filter((m) => !m.absorvido).map((m) => ({ ...m, decisao: ex }))) : [];
-    const doVigente = vigente ? vigente.itens.map((it) => ({ ...it, decisao: vigente })) : [];
+    // Itens do processo: um por tipo, na situação mais forte.
     const porTipo = new Map();
-    [...doVigente, ...avulsas].forEach((it) => {
+    (vigente ? vigente.itens : []).forEach((it) => {
       if (!it.situacao) return;
       const atual = porTipo.get(it.tipo);
       if (!atual || SX_ORDEM_SITUACOES.indexOf(it.situacao) < SX_ORDEM_SITUACOES.indexOf(atual.situacao)) porTipo.set(it.tipo, it);
     });
-    const itens = SX_ORDEM_TIPOS.filter((t) => porTipo.has(t)).map((t) => porTipo.get(t));
-    const relatoria = sxRelatoria(rows, p.processo, vigente ? vigente.row : p.acordao);
-    return {
-      chave: `${c.caso}|${p.processo}`, caso: c.caso, clube: c.clube, serie: c.serie, origem: c.origem, processo: p.processo, antigo: p,
-      vigente, itens, relatoria,
-      // Medidas de ordens que não executaram nenhuma condicional nem cobraram
-      // uma sanção direta: contam sozinhas.
-      avulsas,
-      comSancao: itens.some((it) => SX_SITUACOES_COM_SANCAO.includes(it.situacao)),
-      desfecho: vigente && !vigente.itens.length ? vigente.desfecho : null,
-      recursoEmAndamento: !!(p.recursoEmJulgamento || p.reconsideracaoEmJulgamento),
-    };
+    p.itens = SX_ORDEM_TIPOS.filter((t) => porTipo.has(t)).map((t) => porTipo.get(t));
+    p.comSancao = !!vigente && vigente.itens.some(sxItemConta);
+    p.desfecho = vigente && !vigente.itens.length ? vigente.desfecho : null;
+    p.afastadaEmRecurso = !!vigente && vigente.itens.length > 0 && vigente.itens.every((it) => it.situacao === 'sem_efeito' && it.motivo === 'recurso');
+
+    // Órgão e relator: de cada decisão.
+    const todas = [...primeiras, ...primeiras.flatMap((d) => d.filhos)];
+    todas.forEach((d) => {
+      d.relatoria = sxRelatoriaDecisao(d.row, p);
+      d.orgao = d.classe === 'ordem' ? 'Ordem de Cumprimento' : sxOrgaoDaDecisao(d.row, d.relatoria);
+      d.processoChave = p.chave;
+      d.recursoEmAndamento = d === vigente && p.recursoEmAndamento;
+      decisoes.push(d);
+      d.ambiguos.forEach((motivo) => ambiguosTexto.push({ decisao: d, caso: c.caso, clube: c.clube, motivo }));
+    });
+    p.relatoria = vigente ? vigente.relatoria : sxRelatoriaPendente(p);
   });
-  // Cada decisão sabe a que processo e relatoria pertence (para órgão e lista).
-  decisoes.forEach((d) => {
-    const p = processos.find((x) => x.vigente === d) || processos.find((x) => x.processo === d.processo) || processos.find((x) => x.processo === ultimoProcesso) || null;
-    d.processoChave = p ? p.chave : `${c.caso}|${d.processo || ultimoProcesso}`;
-    d.relatoria = p ? p.relatoria : sxRelatoria(rows, d.processo, d.row);
-    d.orgao = d.tipo === 'ordem' ? 'Ordem de Cumprimento' : sxOrgaoDaDecisao(d.row, d.relatoria);
-    d.recursoEmAndamento = !!(p && p.recursoEmAndamento && d.vigente);
-  });
-  const ambiguos = decisoes.flatMap((d) => d.ambiguos.map((motivo) => ({ decisao: d, motivo })));
-  return { caso: c.caso, decisoes, processos, ambiguos };
+  return { caso: c.caso, clube: c.clube, processos, decisoes, ambiguos: ambiguosTexto, atribuicao: ambiguidades };
 }
 
-// Todos os casos: decisões, processos, itens por processo e os números de
-// conferência com o painel antigo.
+// Texto de um item com a situação: "Transfer ban condicional: executada em 20/06/2026".
+function sxItemTexto(it) {
+  const valor = it.tipo === 'multa' && (it.valorExecutado || it.valor) ? ` R$ ${Number(it.valorExecutado || it.valor).toLocaleString('pt-BR')}` : (it.tipo === 'deducao_pontos' && it.valor ? ` ${it.valor} pontos` : '');
+  const sit = it.situacao === 'sem_efeito' && it.motivo ? `sem efeito, ${SX_MOTIVOS_SEM_EFEITO[it.motivo] || it.motivo}` : (it.situacao === 'em_prazo' ? 'em prazo' : (SX_SITUACOES[it.situacao] || 'prevista').toLowerCase());
+  return `${SX_TIPOS[it.tipo].rotulo}${it.modalidade === 'condicional' ? ' condicional' : ''}${valor}: ${sit}${it.executadaEm ? ` em ${it.executadaEm}` : ''}`;
+}
+
+// Árvore de um caso resolvido: processo, decisões de 1ª instância e, abaixo
+// de cada uma, o que a altera. [{ nivel: 0|1|2, texto, alerta }]
+function sxArvore(resolvido) {
+  const linhas = [];
+  const quem = (d) => (d.classe === 'ordem' ? '' : [d.orgao, d.relatoria && d.relatoria.rotulo].filter(Boolean).join(' · '));
+  const quando = (d) => `${sxIdCurto(d.row)} de ${d.data || 'sem data'}`;
+  resolvido.processos.forEach((p) => {
+    const estado = p.vigente ? (p.comSancao ? 'com sanção' : (p.afastadaEmRecurso ? 'sanção afastada em recurso' : 'sem sanção')) : (p.pendente ? 'decisão pendente' : 'sem decisão');
+    linhas.push({ nivel: 0, texto: `${p.rotulo}: ${estado}`, alerta: false });
+    p.decisoes.forEach((d) => {
+      const efeito = !d.finalizada || d.prevista ? 'prevista, ainda não finalizada'
+        : (d.itens.length ? d.itens.map(sxItemTexto).join('; ') : (SX_DESFECHOS[d.desfecho] || 'sem texto de sanção'));
+      linhas.push({ nivel: 1, texto: `1ª instância: ${d.row.etapa} ${quando(d)} · ${quem(d)} · ${efeito}${d.substituida ? ' (substituída)' : ''}`, alerta: d.ambiguos.length > 0 || !!(d.relatoria && d.relatoria.alerta) });
+      d.filhos.forEach((f) => {
+        linhas.push({ nivel: 2, texto: `${SX_PAPEIS[f.papel]}: ${f.row.etapa} ${quando(f)}${quem(f) ? ` · ${quem(f)}` : ''} · ${f.efeito || (f.finalizada ? '—' : 'pendente')}`, alerta: f.ambiguos.length > 0 });
+      });
+    });
+  });
+  return linhas;
+}
+
+// Rótulo de um processo do painel antigo (para a comparação antes/depois).
+function sxRotuloAntigo(p) { return `${p.processoLabel} (${p.acordao ? sxIdCurto(p.acordao) : 'sem decisão'})`; }
+
+// Todos os casos: processos, decisões, ambiguidades e a comparação com a
+// contagem anterior (Panorama), caso a caso.
 function sxMontar(casos) {
-  const resolvidos = (casos || []).map(sxResolverCaso);
-  const decisoes = resolvidos.flatMap((r) => r.decisoes);
+  const lista = casos || [];
+  const resolvidos = lista.map(sxResolverCaso);
   const processos = resolvidos.flatMap((r) => r.processos);
+  const decisoes = resolvidos.flatMap((r) => r.decisoes);
   const ambiguos = resolvidos.flatMap((r) => r.ambiguos);
-  const autos = (casos || []).flatMap((c) => c.rows.filter((r) => ehAutoInfracao(r.etapa)).map((row) => ({ row, caso: c.caso, clube: c.clube, serie: c.serie })));
-  // Divergência com o painel antigo: processo que lá tem sanção aplicada e
-  // aqui não (ou o contrário). Deve ficar vazia.
-  const divergentes = processos.filter((p) => (p.antigo.situacao === 'aplicada') !== p.comSancao);
-  return { decisoes, processos, ambiguos, autos, divergentes };
+  const atribuicao = resolvidos.flatMap((r) => r.atribuicao);
+  const autos = lista.flatMap((c) => c.rows.filter((r) => ehAutoInfracao(r.etapa)).map((row) => ({ row, caso: c.caso, clube: c.clube, serie: c.serie })));
+  // Antes (regra antiga, a do Panorama: processos por sufixo PSS/PSO) e
+  // depois (um processo por auto), caso a caso.
+  const casosComparados = lista.map((c, i) => {
+    const antes = processosSancionadoresDoCaso(c).filter((p) => p.situacao === 'aplicada');
+    const depois = resolvidos[i].processos.filter((p) => p.comSancao);
+    return {
+      caso: c.caso, clube: c.clube, serie: c.serie,
+      antes: antes.map(sxRotuloAntigo),
+      depois: depois.map((p) => `${p.rotulo} (${sxIdCurto(p.vigente.row)})`),
+    };
+  });
+  const comparacao = casosComparados.filter((x) => x.antes.length !== x.depois.length);
+  const arvores = resolvidos.filter((r) => r.decisoes.filter((d) => d.finalizada || d.papel !== 'primeira').length > 1);
+  return {
+    decisoes, processos, ambiguos, atribuicao, autos, comparacao, casosComparados, arvores,
+    totalAntes: lista.reduce((s, c) => s + processosSancionadoresDoCaso(c).filter((p) => p.situacao === 'aplicada').length, 0),
+    totalDepois: processos.filter((p) => p.comSancao).length,
+  };
 }
 
 // ---------- gravação ----------
@@ -514,7 +727,7 @@ function sxParaGravar(montado) {
     .filter((d) => d.row && d.row.etapa_banco_id && !d.ambiguos.length && (d.itens.length || d.desfecho))
     .map((d) => ({
       id: d.row.etapa_banco_id,
-      sancoes: d.itens.map(sxItemParaGravar),
+      sancoes: d.itens.filter((it) => !it.porRecurso).map(sxItemParaGravar),
       desfecho: d.desfecho || null,
       sancoes_fonte: sxFonte(d.row),
     }))
@@ -523,7 +736,7 @@ function sxParaGravar(montado) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    SX_TIPOS, SX_ORDEM_TIPOS, SX_MODALIDADES, SX_SITUACOES, SX_ORDEM_SITUACOES, SX_SITUACOES_COM_SANCAO, SX_DESFECHOS, SX_RELATORES, SX_RELATORIA, SX_ORGAOS,
-    sxChave, sxChaveFixa, sxLerTexto, sxValor, sxPrazo, sxItemValido, sxItemParaGravar, sxRelatorConhecido, sxNomeRelator, sxTurmaDoRelator, sxTurmaNormal,
+    SX_TIPOS, SX_ORDEM_TIPOS, SX_MODALIDADES, SX_SITUACOES, SX_ORDEM_SITUACOES, SX_SITUACOES_COM_SANCAO, SX_DESFECHOS, SX_RELATORES, SX_RELATORIA, SX_ORGAOS, SX_PAPEIS, SX_MOTIVOS_SEM_EFEITO,
+    sxChave, sxChaveFixa, sxLerTexto, sxItemTexto, sxValor, sxPrazo, sxItemValido, sxItemParaGravar, sxRelatorConhecido, sxNomeRelator, sxTurmaDoRelator, sxTurmaNormal,
   };
 }

@@ -97,39 +97,51 @@ test('texto: "prevista" e o que não é reconhecido', () => {
 
 // ---------- situação pelo caso inteiro ----------
 
+const primeira = (r) => r.decisoes.find((d) => d.papel === 'primeira');
+const papeis = (r) => Array.from(r.decisoes, (d) => `${d.papel}:${d.row.etapa}`);
+
 test('condicional executada pela Ordem de Cumprimento, com o valor da ordem', () => {
   const r = resolver([
     e(10, 1, 'Auto de Infração - PSO', '01/03/2026', { sancao: 'Advertência + Multa prospectiva + Transferban prospectivo' }),
     e(10, 2, 'Acórdão - PSO', '10/04/2026', { sancao: 'Advertência + Multa prospectiva R$50.000,00 + Transferban prospectivo', turma: 'Turma 01' }),
     e(10, 3, 'Ordem de Cumprimento', '20/06/2026', { arrecadacao: { multa: 50000, multaPaga: 0, transferban: true } }),
   ]);
-  const acordao = r.decisoes.find((d) => d.tipo === 'decisao');
+  const acordao = primeira(r);
   assert.deepEqual(itensDe(acordao), ['advertencia:direta:aplicada', 'multa:condicional:executada:50000', 'transfer_ban:condicional:executada']);
   assert.equal(acordao.itens[1].valorExecutado, 50000);
   assert.equal(acordao.itens[1].executadaEm, '20/06/2026');
+  const ordem = r.decisoes.find((d) => d.papel === 'execucao');
+  assert.equal(ordem.alvo, acordao, 'a ordem aponta para a decisão de 1ª instância');
+  assert.equal(ordem.efeito, 'executa multa, transfer ban');
   const p = r.processos[0];
+  assert.equal(r.processos.length, 1);
   assert.equal(p.comSancao, true);
   assert.deepEqual(Array.from(p.itens, (it) => `${it.tipo}:${it.situacao}`), ['advertencia:aplicada', 'multa:executada', 'transfer_ban:executada']);
   assert.deepEqual(j(r.ambiguos), []);
+  assert.deepEqual(j(r.atribuicao), []);
 });
 
-test('em denúncia, a Decisão da Presidência com Transferban executa o bloqueio condicional', () => {
-  const r = resolver([
-    e(11, 1, 'Denúncia Recebida', '01/02/2026', { origem: 'Denúncia' }),
-    e(11, 2, 'Acórdão - PSO', '01/05/2026', { origem: 'Denúncia', sancao: 'Advertência + Transferban prospectivo', turma: 'Turma 02' }),
-    e(11, 3, 'Decisão da Presidência', '15/07/2026', { origem: 'Denúncia', sancao: 'Transferban' }),
-  ].map((x) => ({ ...x, origem: 'Denúncia' })));
-  const acordao = r.decisoes.find((d) => d.row.etapa.startsWith('Acórdão'));
-  const pres = r.decisoes.find((d) => d.row.etapa.startsWith('Decisão'));
-  assert.equal(pres.executora, true);
-  assert.equal(acordao.vigente, true);
-  assert.deepEqual(itensDe(acordao), ['advertencia:direta:aplicada', 'transfer_ban:condicional:executada']);
-  assert.equal(r.processos.filter((p) => p.comSancao).length, r.processos.filter((p) => p.antigo.situacao === 'aplicada').length, 'mesma contagem do painel antigo');
+test('Decisão da Presidência que traz só a medida condicional executa o bloqueio, em denúncia ou não', () => {
+  for (const origem of ['Denúncia', 'Solvência']) {
+    const r = resolver([
+      e(11, 1, 'Denúncia Recebida', '01/02/2026'),
+      e(11, 2, 'Acórdão - PSO', '01/05/2026', { sancao: 'Advertência + Transferban prospectivo', turma: 'Turma 02' }),
+      e(11, 3, 'Decisão da Presidência', '15/07/2026', { sancao: 'Transferban' }),
+    ].map((x) => ({ ...x, origem })));
+    assert.deepEqual(papeis(r), ['primeira:Acórdão - PSO', 'execucao:Decisão da Presidência']);
+    assert.equal(r.processos.length, 1, 'não vira processo novo');
+    assert.equal(r.processos[0].rotulo, 'Processo sem auto de infração');
+    assert.deepEqual(itensDe(primeira(r)), ['advertencia:direta:aplicada', 'transfer_ban:condicional:executada']);
+    assert.equal(r.decisoes[1].orgao, 'Presidência');
+    assert.equal(r.decisoes[1].relatoria.tipo, 'presidencia');
+  }
 });
 
-test('a mesma Decisão da Presidência fora de denúncia é decisão comum, em vigor', () => {
-  const r = resolver([e(12, 1, 'Acórdão - PSO', '01/05/2026', { sancao: 'Transferban prospectivo' }), e(12, 2, 'Decisão da Presidência', '15/07/2026', { sancao: 'Transferban' })]);
-  assert.equal(r.decisoes.some((d) => d.executora), false);
+test('Decisão da Presidência com sanção nova, sem acórdão antes, é decisão de 1ª instância', () => {
+  const r = resolver([e(12, 1, 'Denúncia Recebida', '01/02/2026'), e(12, 2, 'Decisão da Presidência', '15/07/2026', { sancao: 'Advertência' })]);
+  assert.deepEqual(papeis(r), ['primeira:Decisão da Presidência']);
+  assert.equal(r.processos[0].comSancao, true);
+  assert.equal(r.decisoes[0].relatoria.rotulo, 'Sem relatoria – Presidência');
 });
 
 test('condicional sem ordem fica em prazo; multa direta fica em vigor', () => {
@@ -142,58 +154,77 @@ test('condicional sem ordem fica em prazo; multa direta fica em vigor', () => {
 test('ordem que cobra uma multa direta executa essa multa, sem criar outra', () => {
   const r = resolver([e(15, 1, 'Acórdão - PSS', '01/05/2026', { sancao: 'Multa R$ 25.000,00' }), e(15, 2, 'Ordem de Cumprimento', '01/07/2026', { arrecadacao: { multa: 25000 } })]);
   assert.deepEqual(Array.from(r.processos[0].itens, (it) => `${it.tipo}:${it.situacao}`), ['multa:executada']);
-  assert.deepEqual(Array.from(r.processos[0].avulsas), [], 'a medida da ordem não conta de novo');
 });
 
-test('ordem sem condicional correspondente conta sozinha como executada', () => {
+test('ordem sem sanção correspondente não cria sanção nova: vai para os ambíguos', () => {
   const r = resolver([e(16, 1, 'Acórdão - PSO', '01/05/2026', { sancao: 'Advertência' }), e(16, 2, 'Ordem de Cumprimento', '01/07/2026', { arrecadacao: { parfb: true } })]);
-  assert.deepEqual(Array.from(r.processos[0].itens, (it) => `${it.tipo}:${it.situacao}`), ['advertencia:aplicada', 'exclusao_parfb:executada']);
+  assert.deepEqual(Array.from(r.processos[0].itens, (it) => `${it.tipo}:${it.situacao}`), ['advertencia:aplicada']);
+  assert.deepEqual(Array.from(r.ambiguos, (a) => a.motivo), ['Exclusão do PARF-B: a execução não tem sanção correspondente na decisão de 1ª instância']);
 });
 
 test('ordem ainda aguardando a etapa anterior não executa nada', () => {
   const r = resolver([e(17, 1, 'Acórdão - PSO', '01/05/2026', { sancao: 'Transferban prospectivo' }), e(17, 2, 'Ordem de Cumprimento', '', { statusEtapa: 'Aguardando etapa anterior', arrecadacao: { transferban: true } })]);
   assert.deepEqual(itensDe(r.decisoes[0]), ['transfer_ban:condicional:em_prazo']);
+  assert.deepEqual(j(r.ambiguos), []);
 });
 
-test('Multa Pecuniária sem valor: vale o valor da Ordem de Cumprimento; sem ela, vai para os ambíguos', () => {
+test('Multa Pecuniária sem valor: vale o valor da Ordem de Cumprimento do processo; sem ela, vai para os ambíguos', () => {
   const comOrdem = resolver([
     e(18, 1, 'Acórdão - PSO', '01/05/2026', { sancao: 'Advertência + Transferban Prospectivo + Multa Pecuniária' }),
     e(18, 2, 'Ordem de Cumprimento', '01/07/2026', { arrecadacao: { multa: 100000 } }),
   ]);
-  const acordao = comOrdem.decisoes[0];
+  const acordao = primeira(comOrdem);
   assert.deepEqual(itensDe(acordao), ['advertencia:direta:aplicada', 'transfer_ban:condicional:em_prazo', 'multa:direta:executada:100000'], 'a ordem cobra a multa: executada');
   assert.match(acordao.notas.join(' '), /Ordem de Cumprimento/);
   assert.deepEqual(j(comOrdem.ambiguos), []);
   const semOrdem = resolver([e(19, 1, 'Acórdão - PSO', '01/05/2026', { sancao: 'Advertência + Multa Pecuniária' })]);
-  assert.deepEqual(Array.from(semOrdem.ambiguos, (a) => a.motivo), ['Multa sem valor, e o caso não tem Ordem de Cumprimento com valor']);
+  assert.deepEqual(Array.from(semOrdem.ambiguos, (a) => a.motivo), ['Multa sem valor, e o processo não tem Ordem de Cumprimento com valor']);
   assert.equal(semOrdem.processos[0].comSancao, true, 'a advertência continua valendo');
 });
 
-test('Certificação de Cumprimento: a condicional em prazo foi cumprida', () => {
-  const r = resolver([e(20, 1, 'Acórdão - PSO', '01/05/2026', { sancao: 'Advertência + Transferban prospectivo' }), e(20, 2, 'Certificação de Cumprimento', '01/06/2026')]);
-  assert.deepEqual(itensDe(r.decisoes[0]), ['advertencia:direta:aplicada', 'transfer_ban:condicional:cumprida']);
+test('cumprimento: a Decisão da Presidência depois da Certificação deixa a condicional sem efeito', () => {
+  const so = resolver([e(20, 1, 'Acórdão - PSO', '01/05/2026', { sancao: 'Advertência + Transferban prospectivo' }), e(20, 2, 'Certificação de Cumprimento', '01/06/2026')]);
+  assert.deepEqual(itensDe(primeira(so)), ['advertencia:direta:aplicada', 'transfer_ban:condicional:em_prazo'], 'só a certificação: continua em prazo');
+  assert.match(primeira(so).notas.join(' '), /falta a Decisão da Presidência/);
+  const r = resolver([
+    e(20, 1, 'Acórdão - PSO', '01/05/2026', { sancao: 'Advertência + Transferban prospectivo' }),
+    e(20, 2, 'Certificação de Cumprimento', '01/06/2026'),
+    e(20, 3, 'Decisão da Presidência', '05/06/2026'),
+  ]);
+  assert.deepEqual(papeis(r), ['primeira:Acórdão - PSO', 'cumprimento:Decisão da Presidência']);
+  assert.deepEqual(itensDe(primeira(r)), ['advertencia:direta:aplicada', 'transfer_ban:condicional:sem_efeito']);
+  assert.equal(primeira(r).itens[1].motivo, 'cumprimento');
   assert.equal(r.processos[0].comSancao, true, 'a decisão aplicou sanção; o processo continua contando');
 });
 
-test('Plenário finalizado substitui o acórdão: as sanções do acórdão ficam sem efeito', () => {
-  const r = resolver([
-    e(21, 1, 'Acórdão - PSS', '01/04/2026', { sancao: 'Advertência', turma: 'Turma 01' }),
-    e(21, 2, 'Admissão de Recurso', '10/04/2026'),
-    e(21, 3, 'Plenário', '01/08/2026', { sancao: 'Sem sanção' }),
+test('recurso: afasta, mantém ou reforma a sanção da 1ª instância, sem criar processo novo', () => {
+  const afasta = resolver([
+    e(21, 1, 'Auto de Infração - PSS', '01/03/2026'),
+    e(21, 2, 'Acórdão - PSS', '01/04/2026', { sancao: 'Advertência', turma: 'Turma 01' }),
+    e(21, 3, 'Admissão de Recurso', '10/04/2026'),
+    e(21, 4, 'Plenário', '01/08/2026', { sancao: 'Sem sanção' }),
   ]);
-  const [acordao, plenario] = r.decisoes;
-  assert.deepEqual(itensDe(acordao), ['advertencia:direta:sem_efeito']);
-  assert.equal(acordao.substituida, true);
-  assert.equal(plenario.vigente, true);
-  assert.equal(plenario.desfecho, 'sem_sancao');
-  assert.equal(r.processos[0].comSancao, false);
-  assert.equal(r.processos[0].antigo.situacao, 'sem-sancao-final', 'igual ao painel antigo');
+  assert.deepEqual(papeis(afasta), ['primeira:Acórdão - PSS', 'recurso:Plenário']);
+  assert.deepEqual(itensDe(primeira(afasta)), ['advertencia:direta:sem_efeito']);
+  assert.equal(afasta.decisoes[1].efeito, 'sanção afastada');
+  assert.equal(afasta.decisoes[1].alvo, primeira(afasta));
+  assert.equal(afasta.processos[0].comSancao, false);
+  assert.equal(afasta.decisoes[1].orgao, 'Plenário');
+
+  const mantem = resolver([e(22, 1, 'Acórdão - PSO', '01/04/2026', { sancao: 'Advertência' }), e(22, 2, 'Pedido de Reconsideração', '01/06/2026', { sancao: 'Recurso desprovido' })]);
+  assert.equal(mantem.decisoes[1].efeito, 'sanção mantida');
+  assert.deepEqual(itensDe(primeira(mantem)), ['advertencia:direta:aplicada']);
+
+  const reforma = resolver([e(23, 1, 'Acórdão - PSO', '01/04/2026', { sancao: 'Advertência + Multa R$ 10.000,00' }), e(23, 2, 'Plenário', '01/06/2026', { sancao: 'Advertência' })]);
+  assert.equal(reforma.decisoes[1].efeito, 'sanção reformada');
+  assert.deepEqual(itensDe(primeira(reforma)), ['advertencia:direta:aplicada', 'multa:direta:sem_efeito:10000']);
+  assert.equal(reforma.processos.filter((p) => p.comSancao).length, 1);
 });
 
-test('recurso em andamento: vale o acórdão, com o aviso', () => {
+test('recurso em andamento: vale a 1ª instância, com o selo', () => {
   const r = resolver([e(22, 1, 'Acórdão - PSO', '01/04/2026', { sancao: 'Advertência' }), e(22, 2, 'Plenário', '01/08/2026', { statusEtapa: 'Pendente ANRESF', sancao: 'Sem sanção' })]);
-  const acordao = r.decisoes[0];
-  assert.equal(acordao.vigente, true);
+  const acordao = primeira(r);
+  assert.equal(r.processos[0].vigente, acordao);
   assert.equal(acordao.recursoEmAndamento, true);
   assert.deepEqual(itensDe(acordao), ['advertencia:direta:aplicada']);
   assert.equal(r.decisoes[1].finalizada, false);
@@ -208,20 +239,99 @@ test('decisão não finalizada é prevista: não conta', () => {
 test('Decisão de Indeferimento sem texto: desfecho indeferimento', () => {
   const r = resolver([e(24, 1, 'Denúncia Recebida', '01/02/2026'), e(24, 2, 'Decisão de Indeferimento', '01/03/2026')]);
   assert.equal(r.decisoes[0].desfecho, 'indeferimento');
+  assert.equal(r.decisoes[0].papel, 'primeira');
   assert.equal(r.processos[0].comSancao, false);
+});
+
+// ---------- vários processos no mesmo caso ----------
+
+// Estrutura igual à do caso que motivou o modelo (dados inventados): três
+// autos, um deles num ramo aberto a partir do acórdão PSO.
+const tresAutos = () => {
+  const linhas = [
+    e(70, 1, 'Auto de Infração - PSS', '01/05/2026', { id: '002/2026' }),
+    e(70, 2, 'Acórdão - PSS', '29/05/2026', { id: '002/2026', turma: 'Turma 01', sancao: 'Advertência' }),
+    e(70, 3, 'Auto de Infração - PSO', '01/05/2026', { id: '017/2026' }),
+    e(70, 4, 'Parecer Técnico Conclusivo', '20/05/2026', { id: '002/2026' }),
+    e(70, 5, 'Acórdão - PSO', '15/06/2026', { id: '017/2026', turma: 'Turma 02', sancao: 'Advertência + Exclusão do PARF-B' }),
+  ];
+  const origem = linhas[4].etapa_banco_id;
+  linhas.push(
+    e(70, 1, 'Auto de Infração', '01/09/2026', { id: '069/2026', ramo: 'R1', ramo_origem_id: origem }),
+    e(70, 2, 'Parecer Técnico Conclusivo', '01/10/2026', { id: '090/2026', ramo: 'R1' }),
+    e(70, 3, 'Despacho de Distribuição', '10/10/2026', { id: '080/2026', ramo: 'R1' }),
+    e(70, 4, 'Despacho do Relator', '12/10/2026', { id: '080/2026', ramo: 'R1', responsavel: 'Vantuil Gonçalves' }),
+    e(70, 5, 'Acórdão - PSO', '16/11/2026', { id: '096/2026', ramo: 'R1', turma: 'Turma 02', sancao: 'Advertência Pública + Retenção de receitas prospectiva + Transferban prospectivo' }),
+  );
+  return linhas;
+};
+
+test('caso com três autos: três processos, cada um com a sua decisão, órgão e relator', () => {
+  const r = resolver(tresAutos());
+  assert.equal(r.processos.length, 3);
+  assert.deepEqual(Array.from(r.processos, (p) => p.rotulo), ['Auto PSS 002/2026', 'Auto PSO 017/2026', 'Auto de Infração 069/2026']);
+  assert.deepEqual(Array.from(r.processos, (p) => p.vigente && p.vigente.row.id), ['002/2026', '017/2026', '096/2026']);
+  assert.deepEqual(Array.from(r.decisoes, (d) => `${d.orgao} | ${d.relatoria.rotulo}`), [
+    '1ª Turma | Sem relatoria – PSS sumário',
+    '2ª Turma | Relator não registrado',
+    '2ª Turma | Vantuil Gonçalves Junior',
+  ]);
+  assert.equal(r.decisoes[1].relatoria.alerta, true, 'PSO sem despacho do relator: alerta');
+  assert.equal(r.processos.filter((p) => p.comSancao).length, 3);
+  assert.deepEqual(Array.from(r.processos[1].itens, (it) => it.tipo), ['advertencia', 'exclusao_parfb'], 'a exclusão do PARF-B do acórdão 017 conta');
+  assert.deepEqual(Array.from(r.processos[2].itens, (it) => `${it.tipo}:${it.situacao}`), ['advertencia:aplicada', 'transfer_ban:em_prazo', 'retencao_receitas:em_prazo']);
+  assert.ok(r.processos[2].rows.some((x) => x.etapa === 'Despacho do Relator'), 'o despacho do ramo fica no processo do ramo');
+  assert.ok(!r.processos[0].rows.some((x) => x.etapa === 'Despacho do Relator'), 'e não no PSS');
+  assert.deepEqual(j(r.atribuicao), []);
+  const m = c.sxMontar([casoDe(tresAutos())]);
+  assert.equal(m.totalAntes, 2, 'a regra antiga juntava por sufixo: 2');
+  assert.equal(m.totalDepois, 3);
+  assert.deepEqual(Array.from(m.comparacao, (x) => x.caso), ['70']);
+});
+
+test('ambiguidade: acórdão com dois autos abertos que servem vai para o relatório', () => {
+  const r = resolver([
+    e(71, 1, 'Auto de Infração - PSO', '01/03/2026', { id: '001/2026' }),
+    e(71, 2, 'Auto de Infração', '02/03/2026', { id: '002/2026' }),
+    e(71, 3, 'Acórdão - PSO', '01/05/2026', { sancao: 'Advertência' }),
+  ]);
+  assert.equal(r.processos.length, 2);
+  assert.equal(r.atribuicao.length, 1);
+  assert.match(r.atribuicao[0].motivo, /2 autos abertos/);
+  assert.equal(r.processos[1].vigente.row.etapa, 'Acórdão - PSO', 'liga ao último');
+});
+
+test('acórdão PSS não casa com auto PSO: fica com o PSS anterior aberto', () => {
+  const r = resolver([
+    e(72, 1, 'Auto de Infração - PSS', '01/03/2026', { id: '001/2026' }),
+    e(72, 2, 'Auto de Infração - PSO', '02/03/2026', { id: '002/2026' }),
+    e(72, 3, 'Acórdão - PSS', '01/04/2026', { sancao: 'Advertência' }),
+    e(72, 4, 'Acórdão - PSO', '01/05/2026', { sancao: 'Multa R$ 10.000,00' }),
+  ]);
+  assert.deepEqual(Array.from(r.processos, (p) => `${p.rotulo}:${p.vigente.row.etapa}`), ['Auto PSS 001/2026:Acórdão - PSS', 'Auto PSO 002/2026:Acórdão - PSO']);
+  assert.deepEqual(j(r.atribuicao), []);
 });
 
 // ---------- relatoria e turma ----------
 
-test('relatoria: relator, PSS sumário, Presidência, aguardando distribuição e falta de cadastro', () => {
+test('relatoria: relator, PSS sumário, Presidência, aguardando distribuição e relator não registrado', () => {
   const rel = (rows) => resolver(rows).processos[0].relatoria;
   const comRelator = rel([e(30, 1, 'Despacho de Distribuição', '01/03/2026'), e(30, 2, 'Despacho do Relator', '02/03/2026', { responsavel: 'Jose Fausto' }), e(30, 3, 'Acórdão - PSO', '01/04/2026', { sancao: 'Advertência' })]);
   assert.deepEqual([comRelator.tipo, comRelator.nome], ['relator', 'José Fausto Moreira Filho']);
   assert.equal(rel([e(31, 1, 'Auto de Infração - PSS', '01/03/2026'), e(31, 2, 'Acórdão - PSS', '01/04/2026', { sancao: 'Advertência' })]).rotulo, 'Sem relatoria – PSS sumário');
   assert.equal(rel([e(32, 1, 'Decisão da Presidência', '01/04/2026', { sancao: 'Advertência' })]).rotulo, 'Sem relatoria – Presidência');
   assert.equal(rel([e(33, 1, 'Auto de Infração - PSO', '01/04/2026')]).rotulo, 'Aguardando distribuição');
-  const semCadastro = rel([e(34, 1, 'Despacho do Relator', '02/03/2026'), e(34, 2, 'Acórdão - PSO', '01/04/2026', { sancao: 'Advertência' })]);
-  assert.deepEqual([semCadastro.tipo, semCadastro.alerta], ['sem_cadastro', true], 'alerta só quando há despacho sem nome');
+  const semNome = rel([e(34, 1, 'Despacho do Relator', '02/03/2026'), e(34, 2, 'Acórdão - PSO', '01/04/2026', { sancao: 'Advertência' })]);
+  assert.deepEqual([semNome.tipo, semNome.alerta], ['nao_registrado', true]);
+  const semDespacho = rel([e(35, 1, 'Auto de Infração - PSO', '02/03/2026'), e(35, 2, 'Acórdão - PSO', '01/04/2026', { sancao: 'Advertência' })]);
+  assert.deepEqual([semDespacho.tipo, semDespacho.rotulo, semDespacho.alerta], ['nao_registrado', 'Relator não registrado', true]);
+  const plenario = resolver([
+    e(36, 1, 'Despacho do Relator', '02/03/2026', { responsavel: 'Cesar Grafietti' }),
+    e(36, 2, 'Acórdão - PSO', '01/04/2026', { sancao: 'Advertência', turma: 'Turma 01' }),
+    e(36, 3, 'Despacho do Relator - Recurso', '01/05/2026', { responsavel: 'Igor Mauler' }),
+    e(36, 4, 'Plenário', '01/06/2026', { sancao: 'Recurso desprovido' }),
+  ]);
+  assert.deepEqual(Array.from(plenario.decisoes, (d) => d.relatoria.rotulo), ['Cesar Grafietti', 'Igor Mauler Santiago'], 'o Plenário tem o relator do rito recursal');
 });
 
 test('turma: a da etapa, normalizada; sem ela, a do relator', () => {
@@ -248,11 +358,12 @@ test('leitura gravada vale enquanto o texto for o mesmo', () => {
   const fonte = c.sxFonte(linha);
   const gravada = { ...linha, sancoes: [{ tipo: 'advertencia', modalidade: 'direta', valor: null, prazo: null, situacao: 'aplicada' }], desfecho: null, sancoesFonte: fonte };
   assert.equal(c.sxLerEtapa(gravada).origem, 'gravado');
+  assert.equal(c.sxLerEtapa({ ...gravada, sancoes: [{ ...gravada.sancoes[0], situacao: 'cumprida' }] }).origem, 'gravado', 'situação gravada antes da mudança continua aceita');
   assert.equal(c.sxLerEtapa({ ...gravada, sancao: 'Advertência + Multa R$ 10.000,00' }).origem, 'texto', 'texto mudou: lê de novo');
   assert.equal(c.sxLerEtapa({ ...gravada, sancoes: [{ tipo: 'suspensao', modalidade: 'direta' }] }).origem, 'texto', 'gravação com tipo fora da lista não vale');
 });
 
-test('conferência: processos com sanção batem com o painel antigo, e a gravação deixa de fora os ambíguos', () => {
+test('conferência: antes e depois caso a caso, e a gravação deixa de fora os ambíguos', () => {
   const casos = [
     [e(60, 1, 'Acórdão - PSO', '01/04/2026', { sancao: 'Advertência + Transferban prospectivo' })],
     [e(61, 1, 'Acórdão - PSS', '01/04/2026', { sancao: 'Arquivado' })],
@@ -260,9 +371,9 @@ test('conferência: processos com sanção batem com o painel antigo, e a grava�
     [e(63, 1, 'Acórdão - PSO', '01/04/2026', { sancao: 'Suspensão do clube' })],
   ].map(casoDe);
   const m = c.sxMontar(casos);
-  assert.equal(m.processos.filter((p) => p.antigo.situacao === 'aplicada').length, 3);
-  assert.equal(m.processos.filter((p) => p.comSancao).length, 2);
-  assert.deepEqual(Array.from(m.divergentes, (p) => p.caso), ['63'], 'texto não reconhecido aparece como divergência');
+  assert.equal(m.totalAntes, 3);
+  assert.equal(m.totalDepois, 2);
+  assert.deepEqual(Array.from(m.comparacao, (x) => `${x.caso}:${x.antes.length}->${x.depois.length}`), ['63:1->0'], 'texto não reconhecido aparece na comparação');
   assert.deepEqual(Array.from(m.ambiguos, (a) => a.decisao.caso).sort(), ['62', '63']);
   const gravar = c.sxParaGravar(m);
   assert.deepEqual(Array.from(gravar, (g) => Array.from(g.sancoes, (s) => s.tipo).join(',') || g.desfecho), ['advertencia,transfer_ban', 'arquivamento']);
@@ -301,4 +412,18 @@ test('textos reais do sistema: todos com leitura', () => {
     assert.equal(lido, esperado, texto);
     assert.deepEqual(Array.from(r.naoReconhecido), [], texto);
   });
+});
+
+test('árvore do caso: processo, decisão de 1ª instância e o que a altera', () => {
+  const r = resolver([
+    e(80, 1, 'Auto de Infração - PSO', '01/03/2026', { id: '010/2026' }),
+    e(80, 2, 'Despacho do Relator', '05/03/2026', { responsavel: 'Igor Mauler' }),
+    e(80, 3, 'Acórdão - PSO', '10/04/2026', { id: '020/2026', sancao: 'Advertência + Transferban prospectivo', turma: 'Turma 02' }),
+    e(80, 4, 'Ordem de Cumprimento', '20/06/2026', { id: '004/2026', arrecadacao: { transferban: true } }),
+  ]);
+  assert.deepEqual(Array.from(c.sxArvore(r), (l) => `${l.nivel}|${l.texto}`), [
+    '0|Auto PSO 010/2026: com sanção',
+    '1|1ª instância: Acórdão - PSO Ac. 020 de 10/04/2026 · 2ª Turma · Igor Mauler Santiago · Advertência: em vigor; Transfer ban condicional: executada em 20/06/2026',
+    '2|Execução: Ordem de Cumprimento OC 004 de 20/06/2026 · executa transfer ban',
+  ]);
 });
