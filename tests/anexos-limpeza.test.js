@@ -12,8 +12,9 @@ const BASE = 'https://exemplo.supabase.co/storage/v1/object/public/etapas-anexos
 const antigo = '2026-01-10T12:00:00Z';
 const arq = (name, size = 1000, created_at = antigo) => ({ name, id: `id-${name}`, created_at, metadata: { size } });
 
-function banco({ perfil = 'adm', objetos = [], casos = [], etapas = [], tarefas = [], teto = 1000, tetoStorage = 1000, falhar = null, contagemErrada = null } = {}) {
-  const estado = { objetos: objetos.slice(), tabelas: { casos, etapas, tarefas }, apagados: [], chamadas: [] };
+function banco({ perfil = 'adm', objetos = [], casos = [], etapas = [], tarefas = [], cobranca = null, teto = 1000, tetoStorage = 1000, falhar = null, contagemErrada = null } = {}) {
+  // cobranca: null = a tabela sancoes_cobranca ainda não existe no Supabase.
+  const estado = { objetos: objetos.slice(), tabelas: { casos, etapas, tarefas, ...(cobranca ? { sancoes_cobranca: cobranca } : {}) }, apagados: [], chamadas: [] };
   global.fetch = async (url, opcoes = {}) => {
     const u = new URL(String(url));
     const metodo = opcoes.method || 'GET';
@@ -34,6 +35,7 @@ function banco({ perfil = 'adm', objetos = [], casos = [], etapas = [], tarefas 
       return resp(200, saem.map((o) => ({ name: o.name })));
     }
     const tabela = u.pathname.replace('/rest/v1/', '');
+    if (tabela === 'sancoes_cobranca' && !cobranca) return resp(404, { code: 'PGRST205', message: "Could not find the table 'public.sancoes_cobranca' in the schema cache" });
     if (estado.tabelas[tabela]) {
       if (falhar === tabela) return resp(500, { message: 'erro' });
       const todas = estado.tabelas[tabela];
@@ -188,4 +190,12 @@ test('cada arquivo em uso diz onde é usado: caso, etapa ou tarefa', async () =>
   // Etapa cujo caso não existe mais: o arquivo continua contando como em uso.
   assert.deepEqual(usos['6-orfao-de-caso.pdf'], ['Caso não encontrado › Ofício']);
   assert.equal(r.dados.arquivos.find((x) => x.nome === '6-orfao-de-caso.pdf').situacao, 'em-uso');
+});
+
+test('comprovante de pagamento da cobrança também protege o arquivo', async () => {
+  banco({ objetos: [arq('1-solto.pdf'), arq('2-comprovante.pdf')], cobranca: [{ chave: '10:multa', caso: '7', dados: { pagamentos: [{ comprovante: { url: `${BASE}2-comprovante.pdf`, nome: 'comprovante.pdf' } }] } }] });
+  const r = await chamar('GET');
+  assert.equal(r.status, 200);
+  assert.deepEqual(semUsoDe(r).map((x) => x.nome), ['1-solto.pdf']);
+  assert.deepEqual(r.dados.arquivos.find((x) => x.nome === '2-comprovante.pdf').usos, ['Caso 7 › comprovante de pagamento']);
 });

@@ -36,7 +36,8 @@ const SX_SIT_PAGINA = { executada: 'Executada', aplicada: 'Em vigor', em_prazo: 
 const SX_ORDEM_SIT_PAGINA = Object.keys(SX_SIT_PAGINA);
 const SX_SIT_CONTAM = ['executada', 'aplicada', 'em_prazo', 'cumprida'];
 function sxSit(it) { return it && it.situacao === 'sem_efeito' && it.motivo === 'cumprimento' ? 'cumprida' : (it ? it.situacao : null); }
-const sxUI = { periodo: 'tudo', series: [], orgaos: [], tipos: [], situacoes: [], clubes: [], relatorias: [], relAberto: '', lista: '', kpi: '', agrupar: false, foco: '', cache: null };
+const sxUI = { periodo: 'tudo', series: [], orgaos: [], tipos: [], situacoes: [], clubes: [], relatorias: [], cobranca: [], relAberto: '', lista: '', kpi: '', agrupar: false, foco: '', cache: null };
+const sxCb = () => typeof cbDadosPagina === 'function' && typeof cbMontar === 'function';
 
 // Chave da relatoria para o filtro: o nome do relator, ou o motivo de não
 // haver relator ("@pss_sumario", "@presidencia"...).
@@ -91,6 +92,7 @@ function sxProcessoNoRecorte(p, ui = sxUI) {
   if (ui.orgaos.length && !decisores.some((x) => ui.orgaos.includes(x.orgao))) return false;
   if (ui.relatorias.length && !decisores.some((x) => ui.relatorias.includes(sxChaveRelatoria(x.relatoria)))) return false;
   if (sxFiltraItem(ui) && !sxItensFiltrados(p.itens, ui).length) return false;
+  if (sxCb() && !cbProcessoPassa(p, ui)) return false;
   return true;
 }
 
@@ -105,6 +107,7 @@ function sxDecisaoNoRecorte(d, ui = sxUI) {
     && (!ui.orgaos.length || ui.orgaos.includes(x.orgao))
     && (!ui.relatorias.length || ui.relatorias.includes(sxChaveRelatoria(x.relatoria)));
   if (!familia.some(passa)) return false;
+  if (sxCb() && !cbDecisaoPassa(d, ui)) return false;
   if (sxFiltraItem(ui)) return sxItensFiltrados(d.itens, ui).length > 0;
   return true;
 }
@@ -127,6 +130,7 @@ function sxDecisaoPlanaNoRecorte(d, ui = sxUI) {
   if (!sxNoPeriodo(d.ms, ui)) return false;
   if (ui.orgaos.length && !ui.orgaos.includes(d.orgao)) return false;
   if (ui.relatorias.length && !ui.relatorias.includes(sxChaveRelatoria(d.relatoria))) return false;
+  if (sxCb() && !cbDecisaoPassa(d, ui)) return false;
   if (sxFiltraItem(ui)) return sxItensFiltrados(sxItensDaLinha(d), ui).length > 0;
   return true;
 }
@@ -181,7 +185,9 @@ function sxPlural(n, um, varios) { return `${Number(n || 0).toLocaleString('pt-B
 function sxDataBr(d) { return (d && d.data) || '—'; }
 
 // Etiqueta de uma sanção na lista de decisões.
-function sxEtiqueta(it) {
+function sxEtiqueta(it, cobranca = null) {
+  // Chamada também como .map(sxEtiqueta): o 2º argumento aí é o índice.
+  const cb = cobranca && typeof cobranca === 'object' && cobranca.chave ? cobranca : null;
   const tipo = SX_TIPOS[it.tipo].rotulo;
   const valor = it.tipo === 'multa' && (it.valorExecutado || it.valor) ? ` ${sxReaisCurto(it.valorExecutado || it.valor)}${it.diaria ? '/dia' : ''}` : (it.tipo === 'deducao_pontos' && it.valor ? ` (${it.valor})` : '');
   const sit = sxSit(it);
@@ -193,7 +199,9 @@ function sxEtiqueta(it) {
   if (it.prazo) detalhe.push(`prazo de ${it.prazo}`);
   if (it.executadaEm) detalhe.push(`executada em ${it.executadaEm}`);
   if (it.porRecurso) detalhe.push('incluída em recurso');
-  return `<span class="sx-tag ${cls}" title="${esc(detalhe.join(' · '))}">${icone}<span>${esc(tipo + valor)}</span></span>`;
+  if (cb) detalhe.push(`Cobrança: ${CB_STATUS[cb.status]}. Clique para ver a linha do tempo.`);
+  const extra = cb ? cbEtiquetaTexto(cb) : '';
+  return `<span class="sx-tag ${cls}${cb ? cbEtiquetaClasse(cb) : ''}" title="${esc(detalhe.join(' · '))}"${cb ? cbEtiquetaAttrs(cb) : ''}>${icone}<span>${esc(tipo + valor + extra)}</span></span>`;
 }
 
 // "Ac. 090 · 1ª Turma · Cesar Grafietti"; sem relator, o motivo, sem repetir
@@ -222,7 +230,7 @@ function sxFiltrosHtml(m) {
   const series = Array.from(new Set(m.processos.map((p) => p.serie || '—'))).sort(compararCaso);
   const orgaos = SX_ORGAOS.filter((o) => m.decisoes.some((d) => d.orgao === o));
   const clubes = Array.from(new Set(m.processos.map((p) => p.clube).filter(Boolean))).sort(compararCaso);
-  const algum = sxUI.periodo !== 'tudo' || sxUI.series.length || sxUI.orgaos.length || sxUI.tipos.length || sxUI.situacoes.length || sxUI.clubes.length || sxUI.relatorias.length;
+  const algum = sxUI.periodo !== 'tudo' || sxUI.series.length || sxUI.orgaos.length || sxUI.tipos.length || sxUI.situacoes.length || sxUI.clubes.length || sxUI.relatorias.length || sxUI.cobranca.length;
   const grupo = (rotulo, conteudo) => `<div class="sx-filtro"><span class="op-label">${rotulo}</span><div class="sx-chips">${conteudo}</div></div>`;
   return `<section class="op-card sx-filtros" aria-label="Filtros">
     ${grupo('Período', sxChips('periodo', SX_PERIODOS, sxUI.periodo, true))}
@@ -230,6 +238,7 @@ function sxFiltrosHtml(m) {
     ${grupo('Órgão', sxChips('orgaos', orgaos.map((o) => [o, o]), sxUI.orgaos))}
     ${grupo('Tipo de sanção', sxChips('tipos', SX_ORDEM_TIPOS.map((t) => [t, SX_TIPOS[t].rotulo]), sxUI.tipos))}
     ${grupo('Situação', sxChips('situacoes', SX_ORDEM_SIT_PAGINA.map((s) => [s, SX_SIT_PAGINA[s]]), sxUI.situacoes))}
+    ${sxCb() ? grupo('Situação da cobrança', sxChips('cobranca', CB_ORDEM_STATUS.map((s) => [s, CB_STATUS[s], cbDadosPagina().itens.filter((x) => x.status === s).length]).filter(([, , n]) => n || sxUI.cobranca.length), sxUI.cobranca)) : ''}
     ${grupo('Clube', `${sxChips('clubes', sxUI.clubes.map((c) => [c, `${c} ×`]), sxUI.clubes)}<select class="sx-clube-add" data-sx-clube-add aria-label="Filtrar por clube"><option value="">${sxUI.clubes.length ? '+ outro clube' : 'Todos os clubes'}</option>${clubes.filter((c) => !sxUI.clubes.includes(c)).map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select>`)}
     ${sxUI.relatorias.length ? grupo('Relatoria', sxChips('relatorias', sxUI.relatorias.map((r) => [r, `${sxRotuloRelatoria(r)} ×`]), sxUI.relatorias)) : ''}
     ${algum ? '<div class="sx-filtros-pe"><button type="button" class="op-btn" data-sx-acao="limpar">Limpar filtros</button></div>' : ''}
@@ -289,7 +298,7 @@ function sxKpisHtml(recorte) {
     ${kpi('com', recorte.comSancao.length.toLocaleString('pt-BR'), 'Processos com sanção', esc(`em ${sxPlural(new Set(recorte.comSancao.map((p) => p.clube)).size, 'clube', 'clubes')}`), 'gold')}
     ${kpi('executada', executadas.length.toLocaleString('pt-BR'), 'Medidas já executadas', esc(`em ${sxPlural(new Set(executadas.map((x) => x.clube)).size, 'clube', 'clubes')}`), 'red')}
     ${kpi('em_prazo', emPrazo.length.toLocaleString('pt-BR'), 'Condicionais em prazo', esc(`em ${sxPlural(new Set(emPrazo.map((x) => x.clube)).size, 'clube', 'clubes')}`), 'orange')}
-    ${kpi('multas', esc(sxReaisCurto(multas.executada)), 'Multas cobradas', `${esc(sxPlural(multas.lista.executada.length, 'multa executada', 'multas executadas'))}<br>condicionais em prazo: ${esc(sxReaisCurto(multas.em_prazo))} · diretas: ${esc(sxReaisCurto(multas.aplicada))}`, 'blue')}
+    ${sxCb() ? cbKpiHtml() : kpi('multas', esc(sxReaisCurto(multas.executada)), 'Multas cobradas', `${esc(sxPlural(multas.lista.executada.length, 'multa executada', 'multas executadas'))}<br>condicionais em prazo: ${esc(sxReaisCurto(multas.em_prazo))} · diretas: ${esc(sxReaisCurto(multas.aplicada))}`, 'blue')}
   </div>`;
 }
 
@@ -452,7 +461,7 @@ function sxTagsHtml(d) {
       selo ? `<span class="sx-marca recurso">${esc(selo)}</span>` : '',
       d.ambiguos.length ? `<span class="sx-marca alerta" title="${esc(d.ambiguos.join(' · '))}">texto a conferir</span>` : '',
     ].join('');
-    return (itens.length ? itens.map(sxEtiqueta).join('') : `<span class="sx-tag desfecho">${esc(SX_DESFECHOS[d.desfecho] || 'Sem texto de sanção')}</span>`) + extra;
+    return (itens.length ? itens.map((it) => sxEtiqueta(it, sxCb() ? cbItemDe(d, it) : null)).join('') : `<span class="sx-tag desfecho">${esc(SX_DESFECHOS[d.desfecho] || 'Sem texto de sanção')}</span>`) + extra;
   }
   return `${sxEfeitoHtml(d)}${itens.map(sxEtiqueta).join('')}${sxVinculoHtml(d)}`;
 }
@@ -523,10 +532,11 @@ async function renderSancoesPagina() {
   const painel = document.querySelector('#sancoes');
   if (!painel) return;
   await opLoad();
+  if (sxCb()) await cbCarregar();
   const m = sxDados();
   const recorte = sxRecorte(m);
   // O cabeçalho padrão (opHero) já traz Imprimir/PDF e Limpar filtros.
-  const acoes = '<button type="button" class="op-btn" data-sx-acao="exportar">Exportar Excel</button>';
+  const acoes = `${sxCb() ? '<button type="button" class="op-btn" data-sx-acao="resumo-diretoria">Copiar resumo para a Diretoria</button>' : ''}<button type="button" class="op-btn" data-sx-acao="exportar">Exportar Excel</button>`;
   const ambiguos = m.ambiguos.length ? `<p class="sx-nota-amb">${esc(sxPlural(m.ambiguos.length, 'decisão tem texto de sanção a conferir', 'decisões têm texto de sanção a conferir'))}. Veja a lista em Administração › Sanções padrão.</p>` : '';
   painel.innerHTML = `<div class="op-layout">
     ${opHero('Sanções', 'Sanções e Julgamentos', 'Quais sanções foram aplicadas, quem decidiu, o que já está em vigor ou foi executado e o que ainda é condicional, correndo prazo.', 'red', acoes)}
@@ -535,10 +545,12 @@ async function renderSancoesPagina() {
       ${sxConferenciaHtml(m, recorte)}
       ${sxListaConferenciaHtml(recorte)}
       ${sxKpisHtml(recorte)}
+      ${sxCb() ? cbFaixaHtml() : ''}
       <div class="sx-grid">${sxPorTipoHtml(recorte)}${sxQuemDecidiuHtml(m, recorte)}</div>
       ${sxDecisoesHtml(recorte)}
       ${ambiguos}
     </div>
+    ${sxCb() ? cbPainelHtml() + cbCopiadoHtml() : ''}
   </div>`;
   // Linhas com data-caso abrem o caso no Fluxograma, como nos outros painéis.
   if (typeof bindOps === 'function') bindOps();
@@ -570,10 +582,12 @@ function sxLinhasExport(recorte = sxRecorte()) {
 
 function sxExportar() {
   try {
-    const algum = sxUI.periodo !== 'tudo' || sxUI.series.length || sxUI.orgaos.length || sxUI.tipos.length || sxUI.situacoes.length || sxUI.clubes.length || sxUI.relatorias.length;
+    const algum = sxUI.periodo !== 'tudo' || sxUI.series.length || sxUI.orgaos.length || sxUI.tipos.length || sxUI.situacoes.length || sxUI.clubes.length || sxUI.relatorias.length || sxUI.cobranca.length;
     const hoje = new Date();
     const dia = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
-    baixarArquivo(montarXlsx(sxLinhasExport(), 'Decisões'), `sancoes-anresf${algum ? '-filtrado' : ''}-${dia}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    const abas = [{ nome: 'Decisões', linhas: sxLinhasExport() }];
+    if (sxCb()) abas.push({ nome: 'Cobrança', linhas: cbLinhasExport() });
+    baixarArquivo(montarXlsx(abas), `sancoes-anresf${algum ? '-filtrado' : ''}-${dia}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   } catch (erro) {
     console.error('Erro ao exportar as sanções:', erro);
     window.alert('Não foi possível gerar o Excel. Tente novamente.');
@@ -582,18 +596,19 @@ function sxExportar() {
 
 // ---------- eventos ----------
 
-function sxLimparFiltros() { Object.assign(sxUI, { periodo: 'tudo', series: [], orgaos: [], tipos: [], situacoes: [], clubes: [], relatorias: [], relAberto: '', lista: '', kpi: '', foco: '' }); }
+function sxLimparFiltros() { Object.assign(sxUI, { periodo: 'tudo', series: [], orgaos: [], tipos: [], situacoes: [], clubes: [], relatorias: [], cobranca: [], relAberto: '', lista: '', kpi: '', foco: '' }); }
 
 function sxAlternar(lista, valor) { return lista.includes(valor) ? lista.filter((x) => x !== valor) : lista.concat([valor]); }
 
 function sxAplicarKpi(k) {
   const desligar = sxUI.kpi === k;
   sxUI.kpi = desligar ? '' : k;
-  if (desligar) { sxUI.tipos = []; sxUI.situacoes = []; return; }
+  if (desligar) { sxUI.tipos = []; sxUI.situacoes = []; if (k === 'cb-multas') sxUI.cobranca = []; return; }
   if (k === 'com') { sxUI.tipos = []; sxUI.situacoes = []; sxUI.lista = 'com'; }
   if (k === 'executada') { sxUI.tipos = []; sxUI.situacoes = ['executada']; }
   if (k === 'em_prazo') { sxUI.tipos = []; sxUI.situacoes = ['em_prazo']; }
   if (k === 'multas') { sxUI.tipos = ['multa']; sxUI.situacoes = ['executada']; }
+  if (k === 'cb-multas') { sxUI.tipos = ['multa']; sxUI.situacoes = []; sxUI.cobranca = ['vencido_sem_comprovacao', 'vence_em_breve', 'em_prazo']; }
 }
 
 (() => {
@@ -602,17 +617,23 @@ function sxAplicarKpi(k) {
   if (!painel) return;
   const redesenhar = () => renderSancoesPagina();
   painel.addEventListener('click', (event) => {
+    if (event.target.closest('a')) return; // links (PDF, comprovante) abrem sozinhos
+    // Cobrança: etiqueta, linha da faixa e painel lateral.
+    if (sxCb() && cbAoClicar(event, painel, redesenhar)) { event.stopPropagation(); return; }
+    if (event.target.closest('[data-cb-copiado-fechar]')) { cbUI.copiado = ''; return redesenhar(); }
+    if (event.target.closest('.cb-painel')) return;
     const alvo = event.target.closest('button, a');
     if (!alvo || !painel.contains(alvo)) return;
-    if (alvo.tagName === 'A') return; // link do PDF abre sozinho
     const d = alvo.dataset;
     if (d.sxAcao === 'exportar') return sxExportar();
+    if (d.sxAcao === 'resumo-diretoria') return cbCopiarResumo(redesenhar);
     if (d.sxAcao === 'agrupar') { sxUI.agrupar = !sxUI.agrupar; return redesenhar(); }
     // Vínculo do recurso: vai para a linha da decisão recorrida. Se os
     // filtros a escondem, mostra a lista sem eles (mantém série e clube).
     if (d.sxIr !== undefined) {
       sxUI.foco = d.sxIr;
-      if (!painel.querySelector(`#sx-dec-${CSS.escape(d.sxIr)}`) || sxUI.agrupar) Object.assign(sxUI, { periodo: 'tudo', orgaos: [], tipos: [], situacoes: [], relatorias: [], kpi: '', agrupar: false });
+      if (!painel.querySelector(`#sx-dec-${CSS.escape(d.sxIr)}`) || sxUI.agrupar) Object.assign(sxUI, { periodo: 'tudo', orgaos: [], tipos: [], situacoes: [], relatorias: [], cobranca: [], kpi: '', agrupar: false });
+      if (sxCb()) cbUI.aberto = '';
       Promise.resolve(redesenhar()).then(() => {
         const alvo = painel.querySelector(`#sx-dec-${CSS.escape(d.sxIr)}`);
         if (alvo) alvo.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -662,6 +683,20 @@ function sxAplicarKpi(k) {
       return;
     }
     if (d.caso && alvo.matches('.sx-link[data-caso]')) opGoCaso(d.caso);
+  });
+  painel.addEventListener('submit', (event) => {
+    const form = event.target.closest('[data-cb-form]');
+    if (!form) return;
+    event.preventDefault();
+    cbAoEnviar(form, redesenhar);
+  });
+  // Etiqueta com cobrança: Enter ou espaço abre o painel; Esc fecha.
+  painel.addEventListener('keydown', (event) => {
+    if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('[data-sx-cb]')) { event.preventDefault(); event.target.click(); }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !painel.classList.contains('active-panel') || !sxCb() || cbUI.enviando) return;
+    if (cbUI.aberto) { cbUI.aberto = ''; cbUI.aviso = null; redesenhar(); } else if (cbUI.copiado && cbUI.copiado !== 'ok') { cbUI.copiado = ''; redesenhar(); }
   });
   painel.addEventListener('change', (event) => {
     if (!event.target.matches('[data-sx-clube-add]') || !event.target.value) return;

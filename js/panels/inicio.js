@@ -53,7 +53,9 @@ function inicioDiasLabel(dias) {
 // a partir dos registros do motor (que já trazem série, processo, janela…).
 function pendenciasTodas() {
   const registros = (typeof tarefasCriticas === 'function' ? tarefasCriticas() : [])
-    .concat(typeof etapasCriticas === 'function' ? etapasCriticas() : []);
+    .concat(typeof etapasCriticas === 'function' ? etapasCriticas() : [])
+    // Cobrança das sanções em prazo ou vencida: pendente com o clube.
+    .concat(typeof cbRegistrosPrazo === 'function' ? cbRegistrosPrazo() : []);
   return registros.map((r) => ({
     registro: r,
     tipo: r.tipoPrazo,
@@ -377,6 +379,7 @@ async function renderInicio() {
   try {
     if (typeof garantirDadosTarefasCarregados === 'function') await garantirDadosTarefasCarregados();
     if (typeof garantirDadosFluxogramaCarregados === 'function') await garantirDadosFluxogramaCarregados();
+    if (typeof cbCarregar === 'function') await cbCarregar();
   } finally {
     inicioRenderizando = false;
   }
