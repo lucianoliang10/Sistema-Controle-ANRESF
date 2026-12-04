@@ -15,10 +15,12 @@
 // POST { acao: 'importar', corte, arquivo, formato, dados } → grava o ciclo,
 //        substituindo o da mesma data de corte; só administradores.
 // POST { acao: 'excluir', corte }      → apaga o ciclo; só administradores.
-// POST { acao: 'importar-elenco', corte, arquivo, elenco } → grava a folha e
-//        as luvas de atletas e comissão técnica do ciclo (coluna `elenco`,
-//        por clube, sem pessoas); só administradores. O ciclo já precisa ter
-//        a base consolidada importada.
+// POST { acao: 'importar-elenco', corte, arquivo, elenco, pessoas } → grava a
+//        folha e as luvas de atletas e comissão técnica do ciclo: os totais
+//        por clube na coluna `elenco` e o detalhe por pessoa (nome, sem CPF)
+//        em `elenco_pessoas`; só administradores. O ciclo já precisa ter a
+//        base consolidada importada.
+// GET  /api/solvencia?corte=AAAA-MM-DD&parte=pessoas → o detalhe por pessoa.
 // POST { acao: 'excluir-elenco', corte } → apaga só a folha e as luvas.
 //
 // A coluna `elenco` (jsonb) é criada à mão no SQL Editor. Enquanto não
@@ -26,7 +28,7 @@
 
 const { verificarAutenticacao } = require('./_auth');
 const { montarUsuario } = require('./login');
-const { solvElencoConferir } = require('../js/solvencia-elenco.js');
+const { solvElencoConferir, solvElencoConferirPessoas } = require('../js/solvencia-elenco.js');
 
 const TABELA = 'solvencia_ciclos';
 const VERSAO_DADOS = 1;
@@ -83,6 +85,10 @@ function faltaColunaElenco(r) {
   const d = r.dados || {};
   return !r.ok && (d.code === '42703' || d.code === 'PGRST204') && /elenco/.test(JSON.stringify(d));
 }
+function faltaColunaPessoas(r) {
+  const d = r.dados || {};
+  return !r.ok && (d.code === '42703' || d.code === 'PGRST204') && /elenco_pessoas/.test(JSON.stringify(d));
+}
 
 function erroSupabase(res, r, mensagem) {
   if (faltaTabela(r)) return responder(res, 409, { erro: 'A tabela da solvência ainda não foi criada no Supabase.', semTabela: true });
@@ -135,6 +141,15 @@ function conferirDados(dados, corte) {
 async function listar(req, res, usuario) {
   const url = new URL(req.url || '/', 'http://local');
   const corte = url.searchParams.get('corte');
+  if (corte && url.searchParams.get('parte') === 'pessoas') {
+    if (!corteValido(corte)) return responder(res, 400, { erro: 'corte inválido. Use AAAA-MM-DD.' });
+    const r = await rest(`${TABELA}?select=corte,elenco_pessoas&corte=eq.${corte}`);
+    if (faltaColunaPessoas(r)) return responder(res, 200, { corte, pessoas: null, semColunaPessoas: true });
+    if (!r.ok) return erroSupabase(res, r, 'Erro ao ler o detalhe por pessoa.');
+    const linha = Array.isArray(r.dados) ? r.dados[0] : null;
+    if (!linha) return responder(res, 404, { erro: 'Não há base importada para esta data de corte.' });
+    return responder(res, 200, { corte, pessoas: linha.elenco_pessoas || null });
+  }
   if (corte) {
     if (!corteValido(corte)) return responder(res, 400, { erro: 'corte inválido. Use AAAA-MM-DD.' });
     const r = await rest(`${TABELA}?select=corte,dados&corte=eq.${corte}`);
@@ -182,10 +197,16 @@ async function importar(corpo, res, usuario) {
 async function gravarElenco(corpo, res, usuario, apagar) {
   if (!corteValido(corpo.corte)) return responder(res, 400, { erro: 'corte inválido. Use AAAA-MM-DD.' });
   let elenco = null;
+  let pessoas = null;
   if (!apagar) {
     const conferido = solvElencoConferir(corpo.elenco, corpo.corte);
     if (conferido.erro) return responder(res, 400, { erro: conferido.erro });
-    if (Buffer.byteLength(JSON.stringify(corpo.elenco), 'utf8') > MAX_BYTES) return responder(res, 413, { erro: 'A folha é grande demais para ser gravada.' });
+    if (corpo.pessoas !== undefined && corpo.pessoas !== null) {
+      const confP = solvElencoConferirPessoas(corpo.pessoas, corpo.corte);
+      if (confP.erro) return responder(res, 400, { erro: confP.erro });
+      pessoas = corpo.pessoas;
+    }
+    if (Buffer.byteLength(JSON.stringify([corpo.elenco, pessoas]), 'utf8') > MAX_BYTES) return responder(res, 413, { erro: 'A folha é grande demais para ser gravada.' });
     elenco = {
       ...corpo.elenco,
       resumo: conferido.resumo,
@@ -194,11 +215,17 @@ async function gravarElenco(corpo, res, usuario, apagar) {
       importadoPor: usuario.nome || usuario.email || null,
     };
   }
-  const r = await rest(`${TABELA}?corte=eq.${corpo.corte}&select=corte`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: { elenco } });
+  // O detalhe por pessoa vai junto; sem a coluna nova, grava só os totais e avisa.
+  let r = await rest(`${TABELA}?corte=eq.${corpo.corte}&select=corte`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: { elenco, elenco_pessoas: pessoas } });
+  let semColunaPessoas = false;
+  if (faltaColunaPessoas(r)) {
+    semColunaPessoas = true;
+    r = await rest(`${TABELA}?corte=eq.${corpo.corte}&select=corte`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: { elenco } });
+  }
   if (faltaColunaElenco(r)) return responder(res, 409, { erro: 'Falta criar a coluna "elenco" na tabela solvencia_ciclos do Supabase.', semColunaElenco: true });
   if (!r.ok) return erroSupabase(res, r, apagar ? 'Erro ao apagar a folha do ciclo.' : 'Erro ao gravar a folha do ciclo.');
   if (!Array.isArray(r.dados) || r.dados.length === 0) return responder(res, 404, { erro: 'Não há base importada para esta data de corte. Importe primeiro a planilha consolidada do ciclo.' });
-  return responder(res, 200, { sucesso: true, corte: corpo.corte, ...(elenco ? { resumo: elenco.resumo } : {}) });
+  return responder(res, 200, { sucesso: true, corte: corpo.corte, ...(elenco ? { resumo: elenco.resumo } : {}), ...(pessoas && !semColunaPessoas ? { pessoas: true } : {}), ...(semColunaPessoas ? { semColunaPessoas: true } : {}) });
 }
 
 async function excluir(corpo, res) {
