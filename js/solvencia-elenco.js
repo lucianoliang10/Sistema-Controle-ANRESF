@@ -8,16 +8,32 @@
 //   * aba "Resumo por clube": uma linha por clube, com os totais (pessoas,
 //     CLT mensal, imagem mensal, folha mensal, folha declarada nos dados
 //     gerais, luvas contratadas, pagas, a vencer e em atraso);
-//   * aba "Por pessoa": só para separar atletas de comissão técnica. Desta aba
-//     são lidas SÓ as colunas do clube, da categoria e dos três valores (CLT,
-//     imagem, luvas). Nome, CPF e código do atleta não são lidos.
-// O que é gravado fica por clube; nenhuma pessoa é identificada.
+//   * aba "Por pessoa": separa atletas de comissão técnica e dá o detalhe de
+//     cada pessoa (nome, categoria, cargo, CLT e imagem com início, término e
+//     atraso, luvas). CPF, código do atleta, nome do arquivo de contrato e
+//     observação NÃO são lidos;
+//   * aba "Luvas – parcelas": as parcelas das luvas de cada pessoa (valor,
+//     vencimento e situação), ligadas pelo nome dentro do clube.
+// O total de cada clube fica junto do ciclo (coluna `elenco`); o detalhe por
+// pessoa, numa coluna à parte (`elenco_pessoas`), lida só quando alguém abre
+// um clube.
 //
 // Usado por js/panels/solvencia-elenco.js (tela e importação), por
 // api/solvencia.js (conferência antes de gravar) e pelos testes.
 
 const SOLV_ELENCO_VERSAO = 1;
-const SOLV_ELENCO_ABAS = { resumo: 'Resumo por clube', pessoas: 'Por pessoa' };
+const SOLV_ELENCO_ABAS = { resumo: 'Resumo por clube', pessoas: 'Por pessoa', parcelas: 'Luvas – parcelas' };
+const SOLV_ELENCO_ABAS_PARCELAS = ['Luvas – parcelas', 'Luvas - parcelas', 'Luvas — parcelas'];
+// Colunas lidas por pessoa (as de nome exato estão em SOLV_ELENCO_EXATAS).
+const SOLV_ELENCO_COLUNAS_DETALHE = {
+  clube: 'pasta do clube', nome: 'nome', categoria: 'categoria', cargo: 'cargo', origem: 'origem',
+  clt: 'clt valor mensal', cltIni: 'clt inicio', cltFim: 'clt termino', cltMeses: 'clt meses em atraso', cltAtraso: 'clt valor em atraso', cltSit: 'clt situacao',
+  imagem: 'imagem valor mensal', imgIni: 'imagem inicio', imgFim: 'imagem termino', imgMeses: 'imagem meses em atraso', imgAtraso: 'imagem valor em atraso', imgSit: 'imagem situacao',
+  luvas: 'luvas valor total', luvasParcelas: 'luvas numero de parcelas', luvasEmAtraso: 'luvas parcelas em atraso', luvasAtraso: 'luvas valor em atraso', luvasSit: 'luvas situacao',
+};
+const SOLV_ELENCO_COLUNAS_PARCELAS = { clube: 'pasta do clube', nome: 'nome', parcela: 'parcela', valor: 'valor', vencimento: 'vencimento', situacao: 'situacao' };
+const SOLV_ELENCO_EXATAS = new Set(['serie', 'categoria', 'nome', 'cargo', 'origem', 'parcela', 'situacao', 'vencimento']);
+const SOLV_ELENCO_MAX_PESSOAS = 6000;
 const SOLV_ELENCO_MAX_CLUBES = 200;
 const SOLV_ELENCO_MAX_TEXTO = 120;
 const SOLV_ELENCO_CPF = /(^|\D)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)/;
@@ -60,7 +76,7 @@ function solvElencoCabecalho(matriz, colunas, obrigatorias) {
     const cab = (matriz[i] || []).map(solvElencoChave);
     const pos = {};
     Object.entries(colunas).forEach(([campo, inicio]) => {
-      const j = cab.findIndex((c) => (inicio === 'serie' || inicio === 'categoria' ? c === inicio : c.startsWith(inicio)));
+      const j = cab.findIndex((c) => (SOLV_ELENCO_EXATAS.has(inicio) ? c === inicio : c.startsWith(inicio)));
       if (j >= 0) pos[campo] = j;
     });
     if (obrigatorias.every((c) => pos[c] !== undefined)) return { linha: i, pos };
@@ -136,7 +152,129 @@ function solvLerElenco(abas, nomeArquivo = '') {
   clubes.forEach((c) => {
     if (c.folhaDeclarada && Math.abs(c.folhaDeclarada - c.folha) > 1) avisos.push(`${c.clube}: folha declarada nos dados gerais (${Math.round(c.folhaDeclarada).toLocaleString('pt-BR')}) diferente da soma de CLT e imagem (${Math.round(c.folha).toLocaleString('pt-BR')}).`);
   });
-  return { clubes, avisos, corte };
+  const detalhe = solvElencoLerPessoas(abas, clubes);
+  if (detalhe.aviso) avisos.push(detalhe.aviso);
+  return { clubes, avisos, corte, pessoas: detalhe.pessoas, resumoPessoas: detalhe.resumo };
+}
+
+// "2027-12-31", 46387 (data do Excel) ou "31/12/2027" → "2027-12-31".
+function solvElencoData(valor) {
+  if (valor === null || valor === undefined || valor === '') return '';
+  if (typeof valor === 'number' && valor > 20000 && valor < 80000) {
+    const d = new Date(Date.UTC(1899, 11, 30) + Math.round(valor) * 86400000);
+    return d.toISOString().slice(0, 10);
+  }
+  if (valor instanceof Date && Number.isFinite(valor.getTime())) return valor.toISOString().slice(0, 10);
+  const t = String(valor).trim();
+  let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
+}
+
+// Situação de um débito ou parcela, em código curto.
+function solvElencoSituacao(texto) {
+  const k = solvElencoChave(texto);
+  if (!k) return '';
+  if (k.includes('acordo') || k.includes('litigio')) return 'acordo';
+  if (k.includes('pago apos')) return 'pago_depois';
+  if (k.includes('atraso') || k.includes('em aberto')) return 'aberto';
+  if (k.includes('a vencer')) return 'a_vencer';
+  if (k.startsWith('paga') || k === 'pago') return 'paga';
+  return '';
+}
+
+// Detalhe por pessoa: { pessoas: { clube: [pessoa] }, resumo, aviso }.
+// pessoa = { n, cat, cargo, inc, clt, cltIni, cltFim, cltAtraso, img, imgIni, imgFim, imgAtraso, luvas }
+//   *Atraso = { meses, valor, sit } | null; luvas = { total, n, emAtraso, atraso, sit, parcelas: [[venc, valor, sit]] } | null
+function solvElencoLerPessoas(abas, clubes) {
+  const matriz = abas && abas[SOLV_ELENCO_ABAS.pessoas];
+  const cab = Array.isArray(matriz) ? solvElencoCabecalho(matriz, SOLV_ELENCO_COLUNAS_DETALHE, ['clube', 'nome', 'categoria', 'clt', 'imagem']) : null;
+  if (!cab) return { pessoas: null, resumo: null, aviso: Array.isArray(matriz) ? `A aba "${SOLV_ELENCO_ABAS.pessoas}" não tem as colunas Nome, Categoria, CLT e imagem: o detalhe por atleta não fica disponível.` : '' };
+  const nomes = new Map(clubes.map((c) => [solvElencoChave(c.clube), c.clube]));
+  const v = (linha, campo) => (cab.pos[campo] === undefined ? null : linha[cab.pos[campo]]);
+  const num = (x) => Math.round(solvElencoNumero(x) * 100) / 100;
+  const atraso = (meses, valor, sit) => { const val = num(valor); const m = Math.round(solvElencoNumero(meses)); return val > 0 || m > 0 ? { meses: m || 0, valor: val, sit: solvElencoSituacao(sit) } : null; };
+  const pessoas = {};
+  let lidas = 0; let juntadas = 0;
+  matriz.slice(cab.linha + 1).forEach((linha) => {
+    const clube = nomes.get(solvElencoChave(v(linha, 'clube')));
+    const nome = solvElencoTexto(v(linha, 'nome'));
+    if (!clube || !nome) return;
+    const p = {
+      n: nome, cat: SOLV_ELENCO_CATEGORIAS[solvElencoChave(v(linha, 'categoria'))] || 'outros', cargo: solvElencoTexto(v(linha, 'cargo')),
+      inc: /clube/.test(solvElencoChave(v(linha, 'origem'))) ? 1 : 0,
+      clt: num(v(linha, 'clt')), cltIni: solvElencoData(v(linha, 'cltIni')), cltFim: solvElencoData(v(linha, 'cltFim')), cltAtraso: atraso(v(linha, 'cltMeses'), v(linha, 'cltAtraso'), v(linha, 'cltSit')),
+      img: num(v(linha, 'imagem')), imgIni: solvElencoData(v(linha, 'imgIni')), imgFim: solvElencoData(v(linha, 'imgFim')), imgAtraso: atraso(v(linha, 'imgMeses'), v(linha, 'imgAtraso'), v(linha, 'imgSit')),
+      luvas: null,
+    };
+    const totalLuvas = num(v(linha, 'luvas'));
+    if (totalLuvas > 0) p.luvas = { total: totalLuvas, n: Math.round(solvElencoNumero(v(linha, 'luvasParcelas'))) || 0, emAtraso: Math.round(solvElencoNumero(v(linha, 'luvasEmAtraso'))) || 0, atraso: num(v(linha, 'luvasAtraso')), sit: solvElencoSituacao(v(linha, 'luvasSit')), parcelas: [] };
+    const lista = pessoas[clube] || (pessoas[clube] = []);
+    // A mesma pessoa em duas linhas (a importada, com valores, e a incluída
+    // pelo clube, sem valores): fica uma só.
+    const semValor = !p.clt && !p.img && !p.luvas;
+    const igual = lista.find((x) => solvElencoChave(x.n) === solvElencoChave(p.n));
+    if (igual && semValor) { juntadas += 1; return; }
+    if (igual && !igual.clt && !igual.img && !igual.luvas) { lista.splice(lista.indexOf(igual), 1, p); juntadas += 1; return; }
+    lista.push(p); lidas += 1;
+  });
+  // Parcelas das luvas, pelo nome dentro do clube.
+  const nomeAba = SOLV_ELENCO_ABAS_PARCELAS.find((n) => Array.isArray(abas[n]));
+  let semDono = 0;
+  if (nomeAba) {
+    const mp = abas[nomeAba];
+    const cp = solvElencoCabecalho(mp, SOLV_ELENCO_COLUNAS_PARCELAS, ['clube', 'nome', 'valor', 'vencimento']);
+    if (cp) {
+      mp.slice(cp.linha + 1).forEach((linha) => {
+        const clube = nomes.get(solvElencoChave(linha[cp.pos.clube]));
+        const nome = solvElencoChave(linha[cp.pos.nome]);
+        if (!clube || !nome) return;
+        const p = (pessoas[clube] || []).find((x) => solvElencoChave(x.n) === nome && x.luvas);
+        if (!p) { semDono += 1; return; }
+        p.luvas.parcelas.push([solvElencoData(linha[cp.pos.vencimento]), num(linha[cp.pos.valor]), solvElencoSituacao(cp.pos.situacao !== undefined ? linha[cp.pos.situacao] : '')]);
+      });
+      Object.values(pessoas).forEach((l) => l.forEach((p) => { if (p.luvas) p.luvas.parcelas.sort((a, b) => a[0].localeCompare(b[0])); }));
+    }
+  }
+  Object.values(pessoas).forEach((l) => l.sort((a, b) => (b.clt + b.img) - (a.clt + a.img) || a.n.localeCompare(b.n, 'pt-BR')));
+  return { pessoas, resumo: { pessoas: lidas, juntadas, parcelasSemDono: semDono }, aviso: semDono ? `${semDono} parcelas de luvas não acharam a pessoa pelo nome no clube e ficaram de fora do detalhe.` : '' };
+}
+
+// O detalhe por pessoa que vai para o banco (coluna elenco_pessoas).
+function solvElencoPessoasParaGravar(lido, corte) {
+  return lido && lido.pessoas ? { v: SOLV_ELENCO_VERSAO, corte, clubes: lido.pessoas } : null;
+}
+
+// Confere o detalhe por pessoa antes de gravar (no servidor).
+function solvElencoConferirPessoas(dados, corte) {
+  if (!dados || typeof dados !== 'object' || Array.isArray(dados)) return { erro: 'Detalhe por pessoa em formato inválido.' };
+  if (dados.v !== SOLV_ELENCO_VERSAO || dados.corte !== corte) return { erro: 'Detalhe por pessoa de outra versão ou de outra data de corte.' };
+  if (Object.keys(dados).some((k) => !['v', 'corte', 'clubes'].includes(k))) return { erro: 'O detalhe por pessoa tem campos que não são esperados.' };
+  const clubes = dados.clubes;
+  if (!clubes || typeof clubes !== 'object' || Array.isArray(clubes) || Object.keys(clubes).length > SOLV_ELENCO_MAX_CLUBES) return { erro: 'Lista de clubes do detalhe inválida.' };
+  const texto = (t) => typeof t === 'string' && t.length <= SOLV_ELENCO_MAX_TEXTO && !SOLV_ELENCO_CPF.test(t);
+  const numero = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+  const data = (d) => d === '' || (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d));
+  const sit = (x) => ['', 'aberto', 'acordo', 'pago_depois', 'a_vencer', 'paga'].includes(x);
+  const atraso = (a) => a === null || (a && typeof a === 'object' && Object.keys(a).every((k) => ['meses', 'valor', 'sit'].includes(k)) && numero(a.meses) && numero(a.valor) && sit(a.sit));
+  const campos = new Set(['n', 'cat', 'cargo', 'inc', 'clt', 'cltIni', 'cltFim', 'cltAtraso', 'img', 'imgIni', 'imgFim', 'imgAtraso', 'luvas']);
+  let total = 0;
+  for (const [clube, lista] of Object.entries(clubes)) {
+    if (!texto(clube) || !Array.isArray(lista)) return { erro: 'Clube do detalhe inválido.' };
+    total += lista.length;
+    if (total > SOLV_ELENCO_MAX_PESSOAS) return { erro: `Pessoas demais no detalhe (máximo de ${SOLV_ELENCO_MAX_PESSOAS}).` };
+    for (const p of lista) {
+      const onde = `${clube}: pessoa em formato inválido.`;
+      if (!p || typeof p !== 'object' || Object.keys(p).some((k) => !campos.has(k))) return { erro: onde };
+      if (!texto(p.n) || !p.n || !texto(p.cargo || '') || !['atletas', 'comissao', 'outros'].includes(p.cat) || ![0, 1].includes(p.inc)) return { erro: onde };
+      if (!numero(p.clt) || !numero(p.img) || ![p.cltIni, p.cltFim, p.imgIni, p.imgFim].every(data) || !atraso(p.cltAtraso) || !atraso(p.imgAtraso)) return { erro: onde };
+      const l = p.luvas;
+      if (l !== null && !(l && typeof l === 'object' && numero(l.total) && numero(l.n) && numero(l.emAtraso) && numero(l.atraso) && sit(l.sit) && Array.isArray(l.parcelas) && l.parcelas.length <= 200
+        && l.parcelas.every((x) => Array.isArray(x) && x.length === 3 && data(x[0]) && numero(x[1]) && sit(x[2])))) return { erro: `${clube}: luvas em formato inválido.` };
+    }
+  }
+  return { resumo: { clubes: Object.keys(clubes).length, pessoas: total } };
 }
 
 // O que vai para o banco, junto do ciclo.
@@ -232,6 +370,6 @@ function solvElencoVisao(elenco, { series = [], ordem = 'folha' } = {}) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     SOLV_ELENCO_VERSAO, SOLV_ELENCO_ABAS, SOLV_ELENCO_CAMPOS, SOLV_ELENCO_GRUPOS,
-    solvLerElenco, solvElencoParaGravar, solvElencoConferir, solvElencoTotais, solvElencoResumo, solvElencoVisao, solvElencoCorteDoTexto, solvElencoChave,
+    solvLerElenco, solvElencoParaGravar, solvElencoConferir, solvElencoPessoasParaGravar, solvElencoConferirPessoas, solvElencoData, solvElencoTotais, solvElencoResumo, solvElencoVisao, solvElencoCorteDoTexto, solvElencoChave,
   };
 }
