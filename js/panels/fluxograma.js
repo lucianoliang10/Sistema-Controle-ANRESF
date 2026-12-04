@@ -844,6 +844,7 @@ function renderModaisFluxograma() {
             <label class="full">Objeto<input type="text" name="objeto" data-sugestoes="objeto" autocomplete="off" placeholder="Digite ou escolha um objeto já usado em etapas deste tipo"></label>
             <label class="full">Observação<textarea name="observacao" rows="3" data-sugestoes="observacao" placeholder="Digite ou escolha uma observação já usada em etapas deste tipo"></textarea></label>
             ${typeof sancBlocoHtml === 'function' ? sancBlocoHtml() : ''}
+            ${typeof certBlocoHtml === 'function' ? certBlocoHtml() : ''}
             ${typeof arrBlocoHtml === 'function' ? arrBlocoHtml() : ''}
             <label class="full">Anexos<input type="file" name="anexo_pdf" multiple><span class="field-hint">Pode selecionar vários documentos — eles viram um único .zip para download.</span></label>
           </div>
@@ -901,6 +902,7 @@ function renderModaisFluxograma() {
             <label class="full">Objeto<input type="text" name="objeto" data-sugestoes="objeto" autocomplete="off" placeholder="Digite ou escolha um objeto já usado em etapas deste tipo"></label>
             <label class="full">Observação<textarea name="observacao" rows="3" data-sugestoes="observacao" placeholder="Digite ou escolha uma observação já usada em etapas deste tipo"></textarea></label>
             ${typeof sancBlocoHtml === 'function' ? sancBlocoHtml() : ''}
+            ${typeof certBlocoHtml === 'function' ? certBlocoHtml() : ''}
             ${typeof arrBlocoHtml === 'function' ? arrBlocoHtml() : ''}
             <label class="full">Anexos<input type="file" name="anexo_pdf" multiple><span class="field-hint">Pode selecionar vários documentos — eles viram um único .zip para download.</span><span class="field-hint" id="editar-etapa-anexo-atual"></span></label>
           </div>
@@ -1346,6 +1348,12 @@ function avisoSancaoDetalheIgnorado(resposta, sancao) {
   if (resposta?.headers?.get?.('X-Data-Envio') === 'ignorada') {
     avisos.push('Etapa salva, mas a data de envio não foi gravada: falta criar a coluna data_envio na tabela etapas do Supabase.');
   }
+  if (resposta?.headers?.get?.('X-Sancao-Prazos') === 'ignorado') {
+    avisos.push('Etapa salva, mas o "Regularizar até" não foi gravado: falta criar a coluna sancao_prazos na tabela etapas do Supabase.');
+  }
+  if (resposta?.headers?.get?.('X-Certificacao-Categorias') === 'ignorado') {
+    avisos.push('Etapa salva, mas as categorias da certificação não foram gravadas: falta criar a coluna certificacao_categorias na tabela etapas do Supabase.');
+  }
   return avisos.join(' ');
 }
 
@@ -1501,6 +1509,7 @@ async function salvarNovaEtapa(event) {
     if (qtdAnexos > 0) mostrarFeedbackModal('#feedback-nova-etapa', '', `Enviando ${plural(qtdAnexos, 'anexo', 'anexos')}…`);
     const urlAnexo = await enviarAnexoEtapa(form.anexo_pdf);
     const sancao = lerBlocoSancao(form);
+    const certificacao = typeof lerBlocoCertificacao === 'function' ? lerBlocoCertificacao(form) : { visivel: false, categorias: null };
 
     const resposta = await fetch('/api/etapas', {
       method: 'POST',
@@ -1519,6 +1528,9 @@ async function salvarNovaEtapa(event) {
         // Sanção só em Auto de Infração / Acórdão / Decisão da Presidência.
         sancao: sancao.resumo || null,
         sancao_detalhe: sancao.detalhe,
+        // "Regularizar até" por linha e categorias da Certificação.
+        sancao_prazos: sancao.prazos,
+        certificacao_categorias: certificacao.visivel ? certificacao.categorias : null,
         arrecadacao: typeof lerBlocoArrecadacao === 'function' ? lerBlocoArrecadacao(form) : null,
         turma: etapaEhAcordao(nomeEtapa) ? form.turma.value.trim() || null : null,
         responsavel: form.responsavel.value.trim() || null,
@@ -1972,7 +1984,12 @@ async function salvarEdicaoEtapa(event) {
     if (sancao.visivel) {
       payload.sancao = sancao.resumo || null;
       payload.sancao_detalhe = sancao.detalhe;
+      // Só manda o "Regularizar até" quando ele aparece (etapas que aplicam
+      // sanção): no Auto de Infração não mexe no que estiver gravado.
+      if (form.querySelector('[data-sanc-linhas]')?.dataset.sancComPrazo === '1') payload.sancao_prazos = sancao.prazos;
     }
+    const certificacao = typeof lerBlocoCertificacao === 'function' ? lerBlocoCertificacao(form) : { visivel: false };
+    if (certificacao.visivel) payload.certificacao_categorias = certificacao.categorias;
     // Arrecadação: vai sempre, para limpar o dado se a etapa mudou de tipo.
     if (typeof lerBlocoArrecadacao === 'function') payload.arrecadacao = lerBlocoArrecadacao(form);
 

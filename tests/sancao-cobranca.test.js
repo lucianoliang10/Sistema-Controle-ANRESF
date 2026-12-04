@@ -77,10 +77,13 @@ test('recurso com efeito suspensivo suspende a cobrança até o julgamento', () 
   assert.equal(itens([...rows, e(3, 4, 'Plenário', '10/11/2026', { sancao: 'Recurso desprovido' })])[0].status, 'vencido_sem_comprovacao', 'julgado o recurso, volta a correr');
 });
 
-test('multa direta sem Ordem: cobrada a partir do acórdão, com a pendência', () => {
-  const [x] = itens([e(4, 1, 'Acórdão - PSO', '06/11/2026', { id: '089/2026', prazoFinal: '27/11/2026', sancao: 'Advertência + Multa R$ 25.000,00' })]);
+test('multa direta sem Ordem: cobrada a partir do acórdão, com a pendência; o prazo final da etapa não é vencimento', () => {
+  const [sem] = itens([e(4, 1, 'Acórdão - PSO', '06/11/2026', { id: '089/2026', prazoFinal: '27/11/2026', sancao: 'Advertência + Multa R$ 25.000,00' })]);
+  assert.equal(resumo(sem), 'multa:em_prazo:-', 'o prazo final é o prazo da etapa, não da multa');
+  assert.deepEqual(Array.from(sem.pendencias), ['sem Ordem de Cumprimento', 'sem prazo']);
+  const [x] = itens([e(4, 1, 'Acórdão - PSO', '06/11/2026', { id: '089/2026', prazoFinal: '27/11/2026', sancao: 'Advertência + Multa R$ 25.000,00', sancaoDetalhe: { geral: 'Advertência + Multa R$ 25.000,00' }, sancaoPrazos: { geral: '2026-11-27' } })]);
   assert.equal(resumo(x), 'multa:vencido_sem_comprovacao:2026-11-27');
-  assert.equal(x.vencimento.origem, 'prazo final do acórdão');
+  assert.equal(x.vencimento.origem, 'regularizar até · Geral · Acórdão - PSO 089/2026');
   assert.deepEqual(Array.from(x.pendencias), ['sem Ordem de Cumprimento']);
   assert.equal(x.saldo, 25000);
 });
@@ -124,7 +127,7 @@ test('pagamento parcial registrado: segue em aberto pelo saldo', () => {
 test('resumo das multas, as três listas e o texto para a Diretoria', () => {
   const casos = [
     [e(9, 1, 'Acórdão - PSO', '01/08/2026', { sancao: 'Multa R$ 100.000,00' }), e(9, 2, 'Ordem de Cumprimento', '10/09/2026', { arrecadacao: { multa: 100000, multaPaga: 100000 } })],
-    [e(10, 1, 'Acórdão - PSO', '06/11/2026', { prazoFinal: '27/11/2026', sancao: 'Multa R$ 25.000,00' })],
+    [e(10, 1, 'Acórdão - PSO', '06/11/2026', { sancao: 'Multa R$ 25.000,00', sancaoDetalhe: { empregados: 'Multa R$ 25.000,00' }, sancaoPrazos: { empregados: '2026-11-27' } })],
     [e(11, 1, 'Acórdão - PSO', '25/11/2026', { sancao: 'Transferban prospectivo em 10 dias úteis' })],
   ].map(casoDe);
   const lista = c.cbMontar(c.sxMontar(casos), new Map([['x', {}]]), HOJE);

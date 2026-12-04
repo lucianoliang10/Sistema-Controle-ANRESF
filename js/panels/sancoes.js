@@ -199,8 +199,15 @@ function sxEtiqueta(it, cobranca = null) {
   if (it.prazo) detalhe.push(`prazo de ${it.prazo}`);
   if (it.executadaEm) detalhe.push(`executada em ${it.executadaEm}`);
   if (it.porRecurso) detalhe.push('incluída em recurso');
+  // Linhas da sanção por categoria: o "Regularizar até" de cada uma e quem
+  // mudou a situação.
+  const linhas = (it.linhas || []).filter((l) => l.ate || l.situacao);
+  if (linhas.length) detalhe.push(linhas.map((l) => `${l.rotulo}: ${l.ate ? `regularizar até ${cbBr(l.ate)}` : 'sem data'}${l.situacao === 'sem_efeito' ? ` · cumprida${l.certificadaPor ? ` (${cbRotuloEtapa(l.certificadaPor)})` : ''}` : (l.situacao === 'executada' ? ' · executada' : '')}`).join('; '));
+  else if (it.certificadaPor) detalhe.push(`situação mudada pela ${cbRotuloEtapa(it.certificadaPor)}`);
   if (cb) detalhe.push(`Cobrança: ${CB_STATUS[cb.status]}. Clique para ver a linha do tempo.`);
-  const extra = cb ? cbEtiquetaTexto(cb) : '';
+  // Sem item de cobrança, a data mais próxima do "Regularizar até" vai na etiqueta.
+  const reg = !cb && (sit === 'em_prazo' || sit === 'aplicada') && typeof sxRegularizarAte === 'function' ? sxRegularizarAte(it) : null;
+  const extra = cb ? cbEtiquetaTexto(cb) : (reg ? ` · regularizar até ${cbBr(reg.data)}` : '');
   return `<span class="sx-tag ${cls}${cb ? cbEtiquetaClasse(cb) : ''}" title="${esc(detalhe.join(' · '))}"${cb ? cbEtiquetaAttrs(cb) : ''}>${icone}<span>${esc(tipo + valor + extra)}</span></span>`;
 }
 
