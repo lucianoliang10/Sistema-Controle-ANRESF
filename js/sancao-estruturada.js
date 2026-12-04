@@ -292,6 +292,105 @@ function sxLerEtapa(row) {
   return { origem: 'texto', ...lido };
 }
 
+// ---------- linhas da sanção por categoria ----------
+//
+// Com a sanção por categoria (sancao_detalhe, js/sancao-categorias.js), cada
+// item da decisão sabe de quais LINHAS veio (categoria de dívida, período,
+// omissão, Geral ou linha livre) e a data "Regularizar até" de cada linha
+// (coluna sancao_prazos: { <chave>: 'aaaa-mm-dd', livre: [{ indice, ate }] }).
+// As Certificações podem dizer a que linhas se referem (coluna
+// certificacao_categorias: lista de chaves, ou 'todas'). Sem esses dados, tudo
+// funciona como antes: o item vale para o processo inteiro.
+
+const SX_ROTULOS_LINHA = {
+  transicao: 'Transição', empregados: 'Empregados', clubes_nacionais: 'Clubes nacionais', clubes_estrangeiros: 'Clubes estrangeiros', poder_publico: 'Poder público',
+  transitorio: 'Período transitório', plena: 'Aplicação plena', omissao: 'Omissão', geral: 'Geral',
+};
+const SX_ORDEM_LINHAS = Object.keys(SX_ROTULOS_LINHA);
+
+function sxObjetoJson(valor) {
+  let obj = valor;
+  if (typeof obj === 'string') { try { obj = JSON.parse(obj); } catch (e) { return null; } }
+  return obj && typeof obj === 'object' ? obj : null;
+}
+function sxDataIso(valor) {
+  const m = String(valor || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3] ? m[0] : '';
+}
+
+// "Regularizar até" de cada linha da etapa: Map chave → 'aaaa-mm-dd'.
+function sxPrazosDasLinhas(row) {
+  const obj = sxObjetoJson(row && (row.sancaoPrazos !== undefined ? row.sancaoPrazos : row.sancao_prazos));
+  const mapa = new Map();
+  if (!obj || Array.isArray(obj)) return mapa;
+  Object.keys(obj).forEach((k) => { if (k !== 'livre' && sxDataIso(obj[k])) mapa.set(k, obj[k]); });
+  if (Array.isArray(obj.livre)) obj.livre.forEach((l) => { if (l && Number.isInteger(l.indice) && sxDataIso(l.ate)) mapa.set(`livre:${l.indice}`, l.ate); });
+  return mapa;
+}
+
+// Linhas preenchidas da sanção por categoria de uma etapa:
+// [{ chave, rotulo, texto, ate, itens }]. As linhas livres contam só as
+// preenchidas, na ordem (o mesmo índice de sancao_prazos.livre).
+function sxLinhasDaEtapa(row) {
+  const det = sxObjetoJson(row && (row.sancaoDetalhe !== undefined ? row.sancaoDetalhe : row.sancao_detalhe));
+  if (!det || Array.isArray(det)) return [];
+  const prazos = sxPrazosDasLinhas(row);
+  const linhas = [];
+  const fixa = (k) => { const t = String(det[k] === null || det[k] === undefined ? '' : det[k]).trim(); if (t) linhas.push({ chave: k, rotulo: SX_ROTULOS_LINHA[k], texto: t }); };
+  SX_ORDEM_LINHAS.filter((k) => k !== 'geral').forEach(fixa);
+  (Array.isArray(det.livre) ? det.livre : [])
+    .map((l) => ({ motivo: String((l && l.motivo) || '').trim(), sancao: String((l && l.sancao) || '').trim() }))
+    .filter((l) => l.motivo || l.sancao)
+    .forEach((l, i) => { if (l.sancao) linhas.push({ chave: `livre:${i}`, rotulo: l.motivo || `Linha ${i + 1}`, texto: l.sancao }); });
+  fixa('geral');
+  return linhas.map((l) => ({ ...l, ate: prazos.get(l.chave) || '', itens: sxLerTexto(l.texto).itens }));
+}
+
+// Linhas de onde veio um item: as que têm o mesmo tipo e modalidade (ou, na
+// falta, o mesmo tipo). Cada uma com a situação própria (null = a do item).
+function sxLinhasDoItem(linhas, it, decisaoRow) {
+  const mesmas = linhas.filter((l) => l.itens.some((x) => x.tipo === it.tipo && x.modalidade === it.modalidade));
+  const doTipo = mesmas.length ? mesmas : linhas.filter((l) => l.itens.some((x) => x.tipo === it.tipo));
+  return doTipo.map((l) => ({ chave: l.chave, rotulo: l.rotulo, ate: l.ate, decisao: decisaoRow, situacao: null, motivo: '', certificadaPor: null }));
+}
+
+// Categorias de uma Certificação: null = vale para o processo todo (sem
+// categoria, ou "Todas"); senão, o Set das chaves marcadas.
+function sxCategoriasCertificacao(row) {
+  let lista = row && (row.certificacaoCategorias !== undefined ? row.certificacaoCategorias : row.certificacao_categorias);
+  if (typeof lista === 'string') { try { lista = JSON.parse(lista); } catch (e) { lista = null; } }
+  if (!Array.isArray(lista)) return null;
+  const chaves = lista.map((x) => String(x || '').trim()).filter(Boolean);
+  if (!chaves.length || chaves.includes('todas')) return null;
+  return new Set(chaves);
+}
+// A Certificação alcança o item? Sem categorias, sim. Com categorias, só as
+// linhas marcadas; item sem linhas (decisão sem sanção por categoria) é
+// alcançado, como antes.
+function sxLinhasAlcancadas(certRow, it) {
+  const cats = sxCategoriasCertificacao(certRow);
+  const linhas = (it && it.linhas) || [];
+  if (!cats || !linhas.length) return linhas.slice();
+  return linhas.filter((l) => cats.has(l.chave));
+}
+function sxCertificacaoAlcanca(certRow, it) {
+  const cats = sxCategoriasCertificacao(certRow);
+  return !cats || !((it && it.linhas) || []).length || sxLinhasAlcancadas(certRow, it).length > 0;
+}
+
+// Linhas ainda em aberto de um item (sem cumprimento registrado na linha).
+function sxLinhasAbertas(it) { return ((it && it.linhas) || []).filter((l) => l.situacao !== 'sem_efeito'); }
+
+// "Regularizar até" do item: a data mais próxima entre as linhas em aberto, e
+// as outras. { data, linha, outras: [{ rotulo, ate }] } ou null.
+function sxRegularizarAte(it) {
+  const comData = sxLinhasAbertas(it).filter((l) => l.ate).sort((a, b) => a.ate.localeCompare(b.ate));
+  if (!comData.length) return null;
+  return { data: comData[0].ate, linha: comData[0], outras: comData.slice(1).map((l) => ({ rotulo: l.rotulo, ate: l.ate })) };
+}
+
 // ---------- relatoria, turma e órgão ----------
 
 const SX_PARTICULAS = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
@@ -410,6 +509,18 @@ function sxEfeitoRecurso(row, itensOriginais) {
   const k = sxChave(texto);
   const lido = sxLerTexto(texto);
   if (!texto) return { resultado: 'indefinido', itens: [], motivo: 'Recurso finalizado sem o resultado escrito na sanção' };
+  // "Provido em parte para afastar o transfer ban": os tipos citados junto de
+  // "afastar" saem; os demais da decisão recorrida ficam.
+  const afastados = new Set(); const citados = new Set();
+  texto.split(/\s*[+;,\n]\s*|\s+\/\s+/).forEach((pedaco) => {
+    const destino = /\b(?:afast|cancelad|excluid|retirad|anulad|revogad|suprimid)/.test(sxChave(pedaco)) ? afastados : citados;
+    sxLerTexto(pedaco).itens.forEach((it) => destino.add(it.tipo));
+  });
+  const tiposAntes = new Set(itensOriginais.map((it) => it.tipo));
+  if (afastados.size && [...afastados].some((t) => tiposAntes.has(t)) && [...citados].every((t) => tiposAntes.has(t) && !afastados.has(t))) {
+    const ficam = itensOriginais.filter((it) => !afastados.has(it.tipo));
+    return { resultado: ficam.length ? 'reformada_parte' : 'reformada', itens: ficam.map((it) => ({ ...it })) };
+  }
   if (/\b(?:desprovid|improvid|nao provid|negad|mantid|nao conhec|rejeitad|indeferid)/.test(k)) return { resultado: 'mantida', itens: [] };
   if (!lido.itens.length && (lido.desfecho || /\b(?:afastad|anulad|absolvid|cancelad|reformad[ao] para afastar)/.test(k))) return { resultado: 'reformada', itens: [] };
   if (lido.itens.length) {
@@ -482,6 +593,9 @@ function sxNovaDecisao(row, c) {
     papel: '', alvo: null, filhos: [], efeito: '', substituida: false, processo: null,
   };
   (leitura.naoReconhecido || []).forEach((t) => d.ambiguos.push(`Texto não reconhecido: "${t}"`));
+  // Linhas da sanção por categoria (não há na Ordem de Cumprimento).
+  d.linhas = d.classe === 'ordem' ? [] : sxLinhasDaEtapa(row);
+  d.itens.forEach((it) => { it.linhas = sxLinhasDoItem(d.linhas, it, row); });
   return d;
 }
 
@@ -510,12 +624,18 @@ function sxResolverCaso(c) {
 
   // Decisão da Presidência: executa (medidas que eram condicionais na 1ª
   // instância do processo), cumpre (depois da certificação) ou decide o mérito.
-  const papelPresidencia = (row, ultimo) => {
+  const papelPresidencia = (row, ultimo, abertos) => {
     if (ehIndeferimento(row.etapa)) return 'primeira';
     const lido = sxLerTexto(row.sancao);
     const vig = ultimo && ultimo.primeiras[ultimo.primeiras.length - 1];
     if (ultimo && ultimo.certificacoes.length) return 'cumprimento';
-    if (vig && lido.itens.length && lido.itens.every((it) => sxLerTexto(vig.sancao).itens.some((x) => x.tipo === it.tipo && x.modalidade === 'condicional'))) return 'execucao';
+    // Sanções da decisão do processo: as da 1ª instância e as dos recursos.
+    const daDecisao = vig ? [vig, ...ultimo.filhos.filter((f) => f.papel === 'recurso').map((f) => f.row)].flatMap((r) => sxLerTexto(r.sancao).itens) : [];
+    if (vig && lido.itens.length && lido.itens.every((it) => daDecisao.some((x) => x.tipo === it.tipo && x.modalidade === 'condicional'))) return 'execucao';
+    // Sem auto aberto à espera de decisão, a Decisão da Presidência que só
+    // traz sanções que a decisão do processo já aplicou executa essas sanções:
+    // não substitui a lista (ex.: só "Transferban" depois do acórdão).
+    if (vig && !abertos.length && lido.itens.length && lido.itens.every((it) => daDecisao.some((x) => x.tipo === it.tipo))) return 'execucao';
     if (!lido.itens.length && !lido.desfecho) return 'administrativa';
     return 'primeira';
   };
@@ -542,7 +662,7 @@ function sxResolverCaso(c) {
       }
       let papel = '';
       if (classe === 'acordao') papel = 'primeira';
-      if (classe === 'presidencia') papel = papelPresidencia(row, ultimo);
+      if (classe === 'presidencia') papel = papelPresidencia(row, ultimo, abertos);
       if (papel === 'primeira') {
         const suf = serieSancao(row.etapa);
         const candidatos = abertos.filter((p) => (suf === 'PSS' ? p.sufixo === 'PSS' : suf === 'PSO' ? (p.sufixo === 'PSO' || !p.sufixo) : true));
@@ -665,6 +785,16 @@ function sxResolverCaso(c) {
         if (r.resultado === 'mantida') d.efeito = sxComAdjetivo(antes, 'mantid') || 'mantida';
         else if (r.resultado === 'indefinido') d.efeito = SX_RESULTADOS_RECURSO.indefinido;
         else d.efeito = `${SX_RESULTADOS_RECURSO[r.resultado]}: ${[sxComAdjetivo(sairam, 'afastad'), sxComAdjetivo(alterados, 'alterad'), sxComAdjetivo(entraram, 'incluíd'), sxComAdjetivo(mantidas, 'mantid')].filter(Boolean).join('; ') || 'valores alterados'}`;
+        // A lista vale a da última decisão sancionadora: com sanção por
+        // categoria no recurso, as linhas (e o "Regularizar até") passam a ser
+        // as dele.
+        if (d.linhas.length) {
+          vigente.itens.filter((it) => it.situacao && it.situacao !== 'sem_efeito').forEach((it) => {
+            const novas = sxLinhasDoItem(d.linhas, it, f.row);
+            if (novas.length) { it.linhas = novas; it.linhasDe = f.row; }
+          });
+        }
+        vigente.itens.filter((it) => it.porRecurso === f.row && !it.linhasDe).forEach((it) => { it.linhas = sxLinhasDoItem(d.linhas, it, f.row); it.linhasDe = f.row; });
         // As sanções como ficaram depois deste recurso.
         d.itensDepois = vigente.itens.filter((it) => it.situacao).map((it) => ({ ...it }));
         vigente.recursos = (vigente.recursos || []).concat([d]);
@@ -680,6 +810,14 @@ function sxResolverCaso(c) {
           const alvo = vigente && (vigente.itens.find((it) => it.tipo === m.tipo && it.modalidade === 'condicional' && it.situacao === 'em_prazo') || vigente.itens.find((it) => it.tipo === m.tipo && it.situacao === 'aplicada'));
           if (alvo) {
             alvo.situacao = 'executada'; alvo.executadaEm = d.data; alvo.executadaPor = f.row; alvo.valorExecutado = m.valor || alvo.valor || null;
+            // Certificação de Descumprimento com categorias: a execução é das
+            // linhas marcadas; as outras continuam como estavam.
+            const descs = (p.descumprimentos || []).filter((r) => sxAntes(r, f.row));
+            if (descs.length) {
+              alvo.descumprimentoPor = descs[descs.length - 1];
+              const linhasDesc = descs.some((r) => !sxCategoriasCertificacao(r)) ? sxLinhasAbertas(alvo) : sxLinhasAbertas(alvo).filter((l) => descs.some((r) => sxCategoriasCertificacao(r).has(l.chave)));
+              linhasDesc.forEach((l) => { l.situacao = 'executada'; l.executadaPor = f.row; });
+            }
             m.absorvido = true; feitas.push(sxMinusculo(SX_TIPOS[m.tipo].rotulo));
           } else {
             d.ambiguos.push(`${SX_TIPOS[m.tipo].rotulo}: a execução não tem sanção correspondente na decisão de 1ª instância`);
@@ -690,10 +828,27 @@ function sxResolverCaso(c) {
       }
       if (f.papel === 'cumprimento') {
         if (!d.finalizada) { d.efeito = 'cumprimento pendente'; return; }
-        const afetadas = vigente ? vigente.itens.filter((it) => it.situacao === 'em_prazo') : [];
-        afetadas.forEach((it) => { it.situacao = 'sem_efeito'; it.motivo = 'cumprimento'; it.alteradoPor = f.row; });
+        // Certificações de Cumprimento que levam a esta decisão. Sem
+        // categoria (ou com "Todas"), valem para o processo todo, como antes;
+        // com categorias, só as linhas marcadas saem.
+        const antesDela = p.certificacoes.filter((r) => sxAntes(r, f.row));
+        const certs = antesDela.length ? antesDela : p.certificacoes.slice();
+        const ultimaCert = certs[certs.length - 1] || null;
+        const escopo = !certs.length || certs.some((r) => !sxCategoriasCertificacao(r)) ? null : new Set(certs.flatMap((r) => [...sxCategoriasCertificacao(r)]));
+        const certDaLinha = (chave) => certs.slice().reverse().find((r) => { const cats = sxCategoriasCertificacao(r); return !cats || cats.has(chave); }) || ultimaCert;
+        const afetadas = []; const parciais = [];
+        (vigente ? vigente.itens.filter((it) => it.situacao === 'em_prazo') : []).forEach((it) => {
+          const linhas = it.linhas || [];
+          const alcancadas = escopo && linhas.length ? linhas.filter((l) => escopo.has(l.chave)) : linhas;
+          alcancadas.forEach((l) => { l.situacao = 'sem_efeito'; l.motivo = 'cumprimento'; l.certificadaPor = certDaLinha(l.chave); l.alteradoPor = f.row; });
+          if (escopo && linhas.length && linhas.some((l) => l.situacao !== 'sem_efeito')) { if (alcancadas.length) { it.cumprimentoParcial = true; parciais.push(it); } return; }
+          if (escopo && !linhas.length) d.notas.push(`${SX_TIPOS[it.tipo].rotulo}: a Certificação indica categorias, mas a decisão não tem sanção por categoria; vale para o processo todo`);
+          it.situacao = 'sem_efeito'; it.motivo = 'cumprimento'; it.alteradoPor = f.row; it.certificadaPor = ultimaCert;
+          afetadas.push(it);
+        });
         d.itensDepois = afetadas.map((it) => ({ ...it }));
         d.efeito = afetadas.length ? `cumprimento: ${afetadas.map((it) => sxMinusculo(SX_TIPOS[it.tipo].rotulo)).join(', ')} sem efeito` : 'cumprimento registrado';
+        if (parciais.length) d.efeito += `; em parte: ${parciais.map((it) => `${sxMinusculo(SX_TIPOS[it.tipo].rotulo)} (${it.linhas.filter((l) => l.situacao === 'sem_efeito').map((l) => l.rotulo).join(', ')})`).join('; ')}`;
       }
     });
     if (p.certificacoes.length && vigente && vigente.itens.some((it) => it.situacao === 'em_prazo')) vigente.notas.push('Certificação de Cumprimento registrada; falta a Decisão da Presidência para encerrar as condicionais');
@@ -821,6 +976,6 @@ function sxParaGravar(montado) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     SX_TIPOS, SX_ORDEM_TIPOS, SX_MODALIDADES, SX_SITUACOES, SX_ORDEM_SITUACOES, SX_SITUACOES_COM_SANCAO, SX_DESFECHOS, SX_RELATORES, SX_RELATORIA, SX_ORGAOS, SX_PAPEIS, SX_MOTIVOS_SEM_EFEITO,
-    sxChave, sxChaveFixa, sxLerTexto, sxItemTexto, sxValor, sxPrazo, sxItemValido, sxItemParaGravar, sxRelatorConhecido, sxNomeRelator, sxTurmaDoRelator, sxTurmaNormal,
+    sxChave, sxChaveFixa, sxLerTexto, sxLinhasDaEtapa, sxPrazosDasLinhas, sxCategoriasCertificacao, sxRegularizarAte, sxItemTexto, sxValor, sxPrazo, sxItemValido, sxItemParaGravar, sxRelatorConhecido, sxNomeRelator, sxTurmaDoRelator, sxTurmaNormal,
   };
 }

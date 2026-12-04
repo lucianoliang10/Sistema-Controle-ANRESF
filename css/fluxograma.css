@@ -271,3 +271,24 @@
 #fluxograma .sanc-fora{display:block;margin-top:4px;color:var(--orange,#C24A18);font-weight:700;text-transform:none;letter-spacing:0}
 #fluxograma .arr-aplicado{margin-top:6px}
 #fluxograma .arr-aplicado-titulo{font-size:10px;font-weight:900;letter-spacing:.08em;text-transform:uppercase}
+/* "Regularizar até" por linha e categorias das Certificações */
+#fluxograma .sanc-cab{display:none}
+#fluxograma .sanc-cab:not([hidden]){display:grid;grid-template-columns:minmax(150px,230px) minmax(0,1fr) 150px;gap:12px;color:var(--dim);font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+#fluxograma .sanc-ate-ajuda[hidden]{display:none}
+#fluxograma .sanc-ate[hidden]{display:none}
+#fluxograma .sanc-ate input:disabled{opacity:.45;cursor:not-allowed}
+#fluxograma .form-grid .sanc-linhas.com-prazo .sanc-linha{grid-template-columns:minmax(150px,230px) minmax(0,1fr) 150px}
+#fluxograma .form-grid .sanc-linhas.com-prazo .sanc-linha-livre{grid-template-columns:minmax(150px,230px) minmax(0,1fr) 150px auto}
+#fluxograma .sanc-linha>.sanc-rotulo{display:block}
+#fluxograma .cert-bloco{border-color:var(--green-bd,#99D099);background:#FBFEFB}
+#fluxograma .cert-bloco legend{color:var(--green,#267028)}
+#fluxograma .cert-opcoes{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+#fluxograma .form-grid .cert-opcao{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:#fff;cursor:pointer;text-transform:none;letter-spacing:0;font-weight:600}
+#fluxograma .cert-opcao input{width:auto;margin-top:2px}
+#fluxograma .cert-opcao span{display:grid;gap:2px}
+#fluxograma .cert-opcao b{font-size:13px;color:var(--text)}
+#fluxograma .cert-opcao small{font-size:11.5px;color:var(--dim);font-weight:600}
+#fluxograma .cert-opcao.sem-sancao{opacity:.7}
+#fluxograma .cert-opcao:has(input:checked){border-color:var(--green,#267028);background:#EAF7EA}
+#fluxograma .cert-ref{display:block;margin-top:4px}
+@media (max-width:640px){#fluxograma .sanc-cab:not([hidden]){display:none}#fluxograma .form-grid .sanc-linhas.com-prazo .sanc-linha{grid-template-columns:1fr}#fluxograma .form-grid .sanc-linhas.com-prazo .sanc-linha-livre{grid-template-columns:minmax(0,1fr) auto}#fluxograma .sanc-linha-livre .sanc-ate{grid-column:1/-1}}
