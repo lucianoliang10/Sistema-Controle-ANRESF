@@ -14,7 +14,8 @@
 //
 // Regras de segurança:
 //   * "em uso" é qualquer arquivo cujo nome apareça em QUALQUER campo de
-//     casos, etapas ou tarefas (não só nos campos de anexo);
+//     casos, etapas ou tarefas (não só nos campos de anexo), ou num
+//     comprovante de pagamento da cobrança (sancoes_cobranca);
 //   * as três tabelas são lidas por inteiro, com paginação e conferência da
 //     contagem. Se uma leitura falhar ou vier incompleta, nada é listado nem
 //     apagado (um arquivo em uso poderia parecer sem uso);
@@ -71,8 +72,8 @@ function totalDoContentRange(resposta) {
 
 // Todas as linhas de uma tabela. Lança erro se qualquer página falhar ou se o
 // total lido não bater com a contagem informada pelo Supabase.
-async function lerTabelaInteira(tabela) {
-  const caminho = `/rest/v1/${tabela}?select=*&order=id.asc`;
+async function lerTabelaInteira(tabela, ordem = 'id') {
+  const caminho = `/rest/v1/${tabela}?select=*&order=${ordem}.asc`;
   const primeira = await chamar(caminho, { headers: { 'Range-Unit': 'items', Range: `0-${PAGINA - 1}`, Prefer: 'count=exact' } });
   if (!primeira.ok || !Array.isArray(primeira.dados)) throw new Error(`Não foi possível ler a tabela ${tabela}.`);
   const total = totalDoContentRange(primeira.resposta);
@@ -88,10 +89,20 @@ async function lerTabelaInteira(tabela) {
   return linhas;
 }
 
-// Tudo o que casos, etapas e tarefas citam, de um jeito fácil de consultar.
+// Comprovantes de pagamento da cobrança. A tabela é nova: enquanto não
+// existir, não há comprovante; qualquer outro erro impede a limpeza.
+async function lerCobranca() {
+  const teste = await chamar('/rest/v1/sancoes_cobranca?select=chave&limit=1');
+  const codigo = teste.dados && teste.dados.code;
+  if (!teste.ok && (codigo === 'PGRST205' || codigo === '42P01')) return [];
+  if (!teste.ok) throw new Error('Não foi possível ler a tabela sancoes_cobranca.');
+  return lerTabelaInteira('sancoes_cobranca', 'chave');
+}
+
+// Tudo o que casos, etapas, tarefas e a cobrança citam, de um jeito fácil de consultar.
 async function lerReferencias() {
-  const tabelas = await Promise.all(TABELAS.map(lerTabelaInteira));
-  const texto = JSON.stringify(tabelas);
+  const [tabelas, cobranca] = await Promise.all([Promise.all(TABELAS.map((t) => lerTabelaInteira(t))), lerCobranca()]);
+  const texto = JSON.stringify([tabelas, cobranca]);
   // Nomes citados em links do bucket, também na forma decodificada (%20 etc.).
   const citados = new Set();
   const padrao = new RegExp(`${BUCKET_ANEXOS}/([^"?#\\s\\\\]+)`, 'g');
@@ -112,6 +123,7 @@ async function lerReferencias() {
     ...etapas.map((e) => ({ texto: JSON.stringify(e), rotulo: () => nomeEtapa(e) })),
     ...tarefas.map((t) => ({ texto: JSON.stringify(t), rotulo: () => `${nomeEtapa(etapaPorId.get(String(t.etapa_id)))} (tarefa)` })),
     ...casos.map((c) => ({ texto: JSON.stringify(c), rotulo: () => nomeCaso(c) })),
+    ...cobranca.map((r) => ({ texto: JSON.stringify(r), rotulo: () => `${r.caso ? `Caso ${r.caso}` : 'Caso'} › comprovante de pagamento` })),
   ];
   const usosDe = (nome) => {
     const formas = Array.from(new Set([nome, encodeURIComponent(nome), encodeURI(nome)]));
@@ -119,7 +131,7 @@ async function lerReferencias() {
     registros.forEach((r) => { if (formas.some((f) => r.texto.includes(f))) rotulos.push(r.rotulo()); });
     return Array.from(new Set(rotulos));
   };
-  return { emUso, usosDe, linhas: tabelas.reduce((s, t) => s + t.length, 0) };
+  return { emUso, usosDe, linhas: tabelas.reduce((s, t) => s + t.length, 0) + cobranca.length };
 }
 
 // Todos os arquivos da raiz do bucket (é onde o sistema grava os anexos).

@@ -373,7 +373,10 @@ function sxMinusculo(rotulo) { return rotulo.charAt(0).toLowerCase() + rotulo.sl
 
 function sxMs(row) { return typeof opMs === 'function' ? opMs((row && (row.dataEnvio || row.dataEtapa)) || '') : 0; }
 function sxOrdem(row) { return Number(row && row.ordem) || 0; }
-function sxEhCertificacao(row) { const n = normStatus((row && row.etapa) || ''); return n.includes('certifica') && n.includes('cumpriment'); }
+// "Certificação de Cumprimento" encerra; "Certificação de Descumprimento" abre
+// caminho para a Ordem de Cumprimento. As duas têm "cumpriment" no nome.
+function sxEhDescumprimento(row) { const n = normStatus((row && row.etapa) || ''); return n.includes('certifica') && n.includes('descumpriment'); }
+function sxEhCertificacao(row) { const n = normStatus((row && row.etapa) || ''); return n.includes('certifica') && n.includes('cumpriment') && !n.includes('descumpriment'); }
 function sxEhAguardando(row) { return normStatus((row && row.statusEtapa) || '').startsWith('aguardando'); }
 
 // O que a etapa é, pelo nome.
@@ -382,6 +385,7 @@ function sxClasse(row) {
   const n = normStatus(nome);
   if (ehAutoInfracao(nome)) return 'auto';
   if (typeof arrTipoEtapa === 'function' && arrTipoEtapa(nome) === 'cumprimento') return 'ordem';
+  if (sxEhDescumprimento(row)) return 'descumprimento';
   if (sxEhCertificacao(row)) return 'certificacao';
   if (n.includes('despacho')) return 'outra';
   if (ehReconsideracao(nome) || ehPlenario(nome) || (n.includes('acordao') && ehEtapaRecursal(nome))) return 'recurso';
@@ -490,7 +494,7 @@ function sxResolverCaso(c) {
   const doRow = new Map(); // row -> processo
   const novoProcesso = (auto, lane) => {
     const sufixo = auto ? serieSancao(auto.etapa) : null;
-    const p = { caso: c.caso, clube: c.clube, serie: c.serie, origem: c.origem, auto, sufixo, lane, rotulo: sxRotuloProcesso(auto, sufixo), rows: [], primeiras: [], filhos: [], certificacoes: [] };
+    const p = { caso: c.caso, clube: c.clube, serie: c.serie, origem: c.origem, auto, sufixo, lane, rotulo: sxRotuloProcesso(auto, sufixo), rows: [], primeiras: [], filhos: [], certificacoes: [], descumprimentos: [] };
     p.chave = `${c.caso}|${auto ? `a${auto.etapa_banco_id || auto.id}` : `i${processos.length}`}`;
     processos.push(p);
     return p;
@@ -559,11 +563,12 @@ function sxResolverCaso(c) {
         ultimo = p;
         return;
       }
-      if (classe === 'recurso' || classe === 'ordem' || classe === 'certificacao' || papel === 'execucao' || papel === 'cumprimento') {
+      if (classe === 'recurso' || classe === 'ordem' || classe === 'certificacao' || classe === 'descumprimento' || papel === 'execucao' || papel === 'cumprimento') {
         const p = ultimo || abertos[abertos.length - 1] || null;
         if (!p) { ambiguidades.push({ caso: c.caso, clube: c.clube, motivo: `${textoId(row)} não tem decisão de 1ª instância anterior a que se ligar.` }); preambulo.push(row); return; }
         anexar(p, row);
         if (classe === 'certificacao') p.certificacoes.push(row);
+        else if (classe === 'descumprimento') p.descumprimentos.push(row);
         else p.filhos.push({ row, papel: classe === 'recurso' ? 'recurso' : (classe === 'ordem' ? 'execucao' : papel) });
         return;
       }

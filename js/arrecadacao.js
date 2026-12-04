@@ -8,7 +8,10 @@
 //     dedução de pontos e exclusão do PARF-B.
 //
 // O dado fica na coluna `arrecadacao` (jsonb) da etapa:
-//   taxa/preparo → { valor }
+//   taxa         → { valor }
+//   preparo      → { valor, efeito } (efeito do recurso admitido: 'devolutivo'
+//                  ou 'suspensivo'; sem marcação, vale devolutivo. Só o
+//                  suspensivo suspende a cobrança das sanções.)
 //   cumprimento  → { multa, multaPaga, transferban, pontos, parfb }
 // Só dinheiro que ENTROU conta como arrecadado: a taxa, o preparo e a parte
 // paga da multa. Multa aplicada e ainda não paga aparece como "a receber".
@@ -19,6 +22,7 @@ const ARR_TIPOS = {
   cumprimento: { rotulo: 'Ordem de cumprimento', campo: '', ajuda: 'Marque o que foi aplicado ao clube pelo descumprimento. Dá para marcar mais de uma medida.' },
 };
 const ARR_ORDEM_TIPOS = ['prs', 'recurso', 'cumprimento'];
+const ARR_EFEITOS = { devolutivo: 'Só devolutivo', suspensivo: 'Devolutivo e suspensivo' };
 
 function arrNorm(texto) {
   return String(texto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -63,6 +67,12 @@ function arrParaCampo(valor) {
 // informado (a etapa fica "sem valor informado").
 function arrNormalizar(tipo, bruto) {
   if (!ARR_TIPOS[tipo] || !bruto || typeof bruto !== 'object' || Array.isArray(bruto)) return null;
+  if (tipo === 'recurso') {
+    const valor = arrLerValor(bruto.valor);
+    const efeito = ARR_EFEITOS[bruto.efeito] ? bruto.efeito : null;
+    if (valor === null && !efeito) return null;
+    return { ...(valor !== null ? { valor } : {}), ...(efeito ? { efeito } : {}) };
+  }
   if (tipo !== 'cumprimento') {
     const valor = arrLerValor(bruto.valor);
     return valor === null ? null : { valor };
@@ -173,10 +183,12 @@ function arrLancamentos(rows) {
     const dado = arrNormalizar(tipo, row.arrecadacao);
     const multa = dado && dado.multa ? dado.multa : 0;
     const naoAdmitido = tipo === 'recurso' && naoAdmitidos.has(String(row.etapa_banco_id));
-    const arrecadado = !dado ? 0 : (tipo === 'cumprimento' ? (dado.multaPaga || 0) : dado.valor);
+    const arrecadado = !dado ? 0 : (tipo === 'cumprimento' ? (dado.multaPaga || 0) : (dado.valor || 0));
+    // Preparo com só o efeito marcado ainda não tem valor informado.
+    const semDado = !dado || (tipo === 'recurso' && dado.valor === undefined);
     return {
       // naoAdmitido: recurso recusado, sem preparo a cobrar (não é pendência).
-      row, tipo, dado, naoAdmitido, semValor: !dado && !naoAdmitido, arrecadado, multa, aReceber: tipo === 'cumprimento' ? Math.max(multa - arrecadado, 0) : 0,
+      row, tipo, dado: semDado && tipo === 'recurso' ? null : dado, naoAdmitido, semValor: semDado && !naoAdmitido, arrecadado, multa, aReceber: tipo === 'cumprimento' ? Math.max(multa - arrecadado, 0) : 0,
       caso: String(row.casoRaiz || row.numero_caso || row.caso_banco_id || ''), clube: row.clube || 'Sem clube',
       etapa: row.etapa, data: arrMsData(row), medidas: tipo === 'cumprimento' ? arrMedidas(dado) : [],
     };
@@ -240,7 +252,9 @@ function arrEsc(v) {
 function arrCamposHtml(tipo, dado) {
   const d = dado || {};
   if (tipo !== 'cumprimento') {
-    return `<label class="arr-campo"><span>${arrEsc(ARR_TIPOS[tipo].campo)} (R$)</span><input type="text" inputmode="decimal" autocomplete="off" data-arr="valor" value="${arrEsc(arrParaCampo(d.valor))}" placeholder="Ex.: 20.000,00"></label>`;
+    const valor = `<label class="arr-campo"><span>${arrEsc(ARR_TIPOS[tipo].campo)} (R$)</span><input type="text" inputmode="decimal" autocomplete="off" data-arr="valor" value="${arrEsc(arrParaCampo(d.valor))}" placeholder="Ex.: 20.000,00"></label>`;
+    if (tipo !== 'recurso') return valor;
+    return `${valor}<label class="arr-campo"><span>Efeito do recurso</span><select data-arr="efeito"><option value="">Não informado (vale só devolutivo)</option>${Object.entries(ARR_EFEITOS).map(([v, r]) => `<option value="${v}"${d.efeito === v ? ' selected' : ''}>${arrEsc(r)}</option>`).join('')}</select><small class="arr-dica">Só o efeito suspensivo suspende a cobrança das sanções enquanto o recurso não é julgado.</small></label>`;
   }
   const medida = (chave, rotulo, marcado, detalhe = '') => `<div class="arr-medida${marcado ? ' ativa' : ''}" data-arr-medida="${chave}">
       <label class="arr-chave"><input type="checkbox" data-arr-marca="${chave}"${marcado ? ' checked' : ''}><span>${rotulo}</span></label>
@@ -265,6 +279,7 @@ function lerBlocoArrecadacao(raiz) {
   if (!bloco || !tipo) return null;
   const campo = (nome) => { const el = bloco.querySelector(`[data-arr="${nome}"]`); return el ? el.value : ''; };
   const marcado = (nome) => { const el = bloco.querySelector(`[data-arr-marca="${nome}"]`); return Boolean(el && el.checked); };
+  if (tipo === 'recurso') return arrNormalizar(tipo, { valor: campo('valor'), efeito: campo('efeito') });
   if (tipo !== 'cumprimento') return arrNormalizar(tipo, { valor: campo('valor') });
   return arrNormalizar(tipo, {
     multa: marcado('multa') ? campo('multa') : null, multaPaga: marcado('multa') ? campo('multaPaga') : null,
@@ -293,7 +308,8 @@ function atualizarResumoArrecadacao(raiz) {
   const dado = lerBlocoArrecadacao(raiz);
   let texto = '';
   if (tipo && dado) {
-    if (tipo !== 'cumprimento') texto = `Arrecadado: ${arrFormatar(dado.valor)}`;
+    if (tipo === 'recurso') texto = [dado.valor !== undefined ? `Arrecadado: ${arrFormatar(dado.valor)}` : '', dado.efeito ? `Efeito: ${ARR_EFEITOS[dado.efeito].toLowerCase()}` : ''].filter(Boolean).join(' · ');
+    else if (tipo !== 'cumprimento') texto = `Arrecadado: ${arrFormatar(dado.valor)}`;
     else {
       const pago = dado.multa ? ` · pago ${arrFormatar(dado.multaPaga || 0)}${dado.multa > (dado.multaPaga || 0) ? `, a receber ${arrFormatar(dado.multa - (dado.multaPaga || 0))}` : ''}` : '';
       texto = `${arrMedidas(dado).join(' + ')}${pago}`;
@@ -360,5 +376,5 @@ function ligarBlocoArrecadacao(raiz, nomeDaEtapa) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { ARR_TIPOS, ARR_ORDEM_TIPOS, arrTipoEtapa, arrLerValor, arrFormatar, arrParaCampo, arrNormalizar, arrDaLinha, arrMedidas, arrRecursosNaoAdmitidos, arrLancamentos, arrResumo, arrMesChave, arrCamposHtml };
+  module.exports = { ARR_TIPOS, ARR_ORDEM_TIPOS, ARR_EFEITOS, arrTipoEtapa, arrLerValor, arrFormatar, arrParaCampo, arrNormalizar, arrDaLinha, arrMedidas, arrRecursosNaoAdmitidos, arrLancamentos, arrResumo, arrMesChave, arrCamposHtml };
 }

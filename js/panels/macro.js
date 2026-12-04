@@ -138,9 +138,14 @@ function macroComputeCaseMetrics() {
       const ordenadas = [...rows].sort(stageSort);
       const atual = macroEtapaAtual(ordenadas);
       const status = macroStatusCaso(ordenadas);
-      const prazo = macroProximoPrazo(ordenadas);
+      // Cobrança das sanções (multa ou medida em prazo ou vencida): o
+      // vencimento conta como prazo do caso, pendente com o clube.
+      const cobranca = typeof cbPrazoDoCaso === 'function' ? cbPrazoDoCaso(caso) : null;
+      const prazoEtapas = macroProximoPrazo(ordenadas);
+      const prazo = cobranca && cobranca.vencimento && (!prazoEtapas || macroDataMs(cobranca.vencimento) < macroDataMs(prazoEtapas)) ? cobranca.vencimento : prazoEtapas;
       const dias = macroDiasAte(prazo);
-      const pendencia = macroPendencia(atual.statusEtapa || status);
+      const pendenciaEtapas = macroPendencia(atual.statusEtapa || status);
+      const pendencia = cobranca && prazo === cobranca.vencimento ? 'Clube' : pendenciaEtapas;
       const dataInicial = macroDataInicial(ordenadas);
       const sancao = macroSancao(ordenadas, status);
       const observacaoCaso = macroObservacaoCaso(ordenadas);
@@ -500,6 +505,7 @@ async function carregarDadosMacroSeNecessario() {
 }
 
 async function renderMacro() {
+  if (typeof cbCarregar === 'function') await cbCarregar();
   const panel = document.querySelector('#macro');
   if (!panel) return;
 
