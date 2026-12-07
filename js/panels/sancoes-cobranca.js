@@ -4,7 +4,7 @@
 //   * a carga do que foi digitado à mão (/api/cobranca);
 //   * o painel lateral do item (aberto pelo botão "pagamento" da linha da
 //     multa): linha do tempo, pagamentos e correções;
-//   * os prazos de cobrança que aparecem no Início e em Processos;
+//   * o prazo de cobrança que conta como prazo do caso em Processos;
 //   * o resumo para a Diretoria e a aba de cobrança do Excel.
 // js/panels/sancoes.js chama estas funções.
 
@@ -166,34 +166,7 @@ function cbAoClicar(event, painel, redesenhar) {
   return false;
 }
 
-// ---------- Início e Processos ----------
-
-// Itens em prazo ou vencidos viram pendência do clube na tela Início, no
-// formato das etapas críticas (js/panels/pendencias.js).
-function cbRegistrosPrazo() {
-  if (typeof sxDados !== 'function' || typeof caseSummaries !== 'function') return [];
-  let itens;
-  try { itens = cbDadosPagina().itens; } catch (e) { return []; }
-  return itens.filter((x) => x.aberto).map((x) => {
-    const iso = x.vencimento.data || '';
-    const valor = x.tipo === 'multa' && (x.saldo || x.valor) ? ` ${cbReais(x.saldo || x.valor)}` : '';
-    const nomeEtapa = x.base.etapa;
-    return {
-      id: `cb-${x.chave}`, etapa_id: x.base.etapa_banco_id, status_etapa: 'Pendente Clube', data_final: iso,
-      tipoPrazo: 'Etapa', numeroCasoPrazo: x.caso,
-      casoTitulo: typeof prazoTituloCaso === 'function' ? prazoTituloCaso(x.caso) : opCasoTitulo(x.caso),
-      casoLabel: typeof prazoLabelCaso === 'function' ? prazoLabelCaso(x.caso) : opCasoTitulo(x.caso),
-      clubePrazo: x.clube, origemPrazo: x.origem || 'Sem origem', seriePrazo: x.serie || '—',
-      etapaBasePrazo: nomeEtapa, etapaNome: `${cbRotuloEtapa(x.base)} · Pendente Clube`,
-      processoPrazo: typeof prazoProcesso === 'function' ? prazoProcesso(nomeEtapa) : '',
-      observacaoPrazo: `Cobrança: ${SX_TIPOS[x.tipo].rotulo}${valor} · ${cbTextoSituacao(x)}${x.pendencias.length ? ` · ${x.pendencias.join(' · ')}` : ''}`,
-      responsavelPrazo: 'Clube', minhaPrazo: false,
-      dataInicialPrazo: cbBr(x.inicio.data) || '—', dataFinalPrazo: cbBr(iso) || '—',
-      grupoPrazo: typeof prazoGrupoEtapa === 'function' ? prazoGrupoEtapa(iso) : (iso ? 'upcoming' : 'no-date'),
-      diasPrazo: x.dias === null ? null : x.dias,
-    };
-  });
-}
+// ---------- Processos ----------
 
 // Vencimento mais próximo dos itens em aberto de um caso (para Processos).
 function cbPrazoDoCaso(caso) {
