@@ -336,3 +336,9 @@
 #fluxograma .btn.sancoes-caso span{margin-right:4px}
 #fluxograma .btn.sancoes-caso:hover:not(:disabled){filter:brightness(1.08)}
 #fluxograma .btn.sancoes-caso:disabled{opacity:.5;cursor:default;box-shadow:none}
+/* Sanções do caso: aviso de coluna que falta no banco */
+#fluxograma .sc-falta{display:grid;gap:8px;justify-items:start;padding:12px 14px;border:1px solid var(--orange-bd,#EEBB99);border-radius:12px;background:var(--orange-bg,#FEF0E8);font-size:13px;line-height:1.45;color:var(--text)}
+#fluxograma .sc-falta[hidden]{display:none}
+#fluxograma .sc-falta.erro{border-color:var(--red-bd);background:var(--red-bg)}
+#fluxograma .sc-falta b{font-size:14px}
+#fluxograma .sc-falta pre{margin:0;width:100%;padding:10px 12px;border-radius:10px;background:#1C1A16;color:#F5F3EE;font:12px/1.5 "Geist Mono",ui-monospace,monospace;white-space:pre-wrap;user-select:all}

@@ -644,6 +644,15 @@ function renderizarFluxograma() {
   if (typeof atualizarDrawerSeAberto === 'function') atualizarDrawerSeAberto();
 }
 
+// Colunas da tabela etapas que as sanções do caso usam e ainda não existem no
+// Supabase (a API avisa pelo cabeçalho X-Colunas-Ausentes). Sem elas, o
+// "Regularizar até", o status e as categorias da Certificação não são salvos.
+let colunasEtapasAusentes = [];
+function lerColunasAusentes(resposta) {
+  const cab = resposta?.headers?.get?.('X-Colunas-Ausentes') || '';
+  colunasEtapasAusentes = cab.split(',').map((c) => c.trim()).filter(Boolean);
+}
+
 async function carregarDadosFluxograma() {
   // A lista de casos vem junto: é ela que traz os casos ainda sem etapa.
   const casosPromessa = carregarListaCasosFluxograma();
@@ -651,6 +660,7 @@ async function carregarDadosFluxograma() {
     const resposta = await fetch('/api/etapas');
 
     if (!resposta.ok) throw new Error('Falha ao buscar dados do Supabase');
+    lerColunasAusentes(resposta);
 
     const dados = await resposta.json();
 
@@ -1436,6 +1446,7 @@ async function recarregarFluxograma(casoParaSelecionar) {
   try {
     const resposta = await fetch('/api/etapas');
     if (!resposta.ok) throw new Error('Falha ao recarregar Fluxograma.');
+    lerColunasAusentes(resposta);
     const dados = await resposta.json();
     DATA = Array.isArray(dados) ? dados : [];
     dadosFluxograma = DATA;
