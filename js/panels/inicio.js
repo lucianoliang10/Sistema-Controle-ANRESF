@@ -53,9 +53,7 @@ function inicioDiasLabel(dias) {
 // a partir dos registros do motor (que já trazem série, processo, janela…).
 function pendenciasTodas() {
   const registros = (typeof tarefasCriticas === 'function' ? tarefasCriticas() : [])
-    .concat(typeof etapasCriticas === 'function' ? etapasCriticas() : [])
-    // Cobrança das sanções em prazo ou vencida: pendente com o clube.
-    .concat(typeof cbRegistrosPrazo === 'function' ? cbRegistrosPrazo() : []);
+    .concat(typeof etapasCriticas === 'function' ? etapasCriticas() : []);
   return registros.map((r) => ({
     registro: r,
     tipo: r.tipoPrazo,

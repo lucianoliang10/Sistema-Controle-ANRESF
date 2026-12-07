@@ -31,6 +31,7 @@ function sancoesCasoModalHtml() {
           </section>
           <section class="sc-secao" data-sc-edicao>
             <h4>2. Sanção, prazo para regularizar e status</h4>
+            <div class="sc-falta" data-sc-falta hidden></div>
             <div class="form-grid two">${typeof sancBlocoHtml === 'function' ? sancBlocoHtml() : ''}</div>
             <ul class="sc-legenda" data-sc-legenda></ul>
           </section>
@@ -40,6 +41,38 @@ function sancoesCasoModalHtml() {
         </form>
       </div>
     </div>`;
+}
+
+// Comando para criar as colunas das sanções do caso (roda sem risco: só cria
+// o que falta).
+const SC_SQL = `alter table etapas add column if not exists sancao_prazos jsonb;
+alter table etapas add column if not exists certificacao_categorias jsonb;
+alter table etapas add column if not exists sancao_status jsonb;
+notify pgrst, 'reload schema';`;
+
+// Colunas que faltam no Supabase para a data e o status serem salvos.
+function scColunasFaltando() {
+  const ausentes = typeof colunasEtapasAusentes !== 'undefined' && Array.isArray(colunasEtapasAusentes) ? colunasEtapasAusentes : [];
+  return ausentes.filter((c) => c === 'sancao_prazos' || c === 'sancao_status');
+}
+
+// Aviso dentro da janela: o que não será (ou não foi) salvo e o comando que
+// resolve, com o botão de copiar.
+function scAvisoFaltaHtml(colunas, depoisDeSalvar) {
+  const oQue = [colunas.includes('sancao_prazos') ? 'a data de "Regularizar até"' : '', colunas.includes('sancao_status') ? 'o status' : ''].filter(Boolean).join(' e ');
+  const verbo = colunas.length > 1 ? (depoisDeSalvar ? 'não foram salvos' : 'ainda não podem ser salvos') : (depoisDeSalvar ? (colunas[0] === 'sancao_prazos' ? 'não foi salva' : 'não foi salvo') : (colunas[0] === 'sancao_prazos' ? 'ainda não pode ser salva' : 'ainda não pode ser salvo'));
+  return `<b>${depoisDeSalvar ? 'A sanção foi salva, mas ' : 'Atenção: '}${oQue} ${verbo}.</b>
+    <span>Falta criar ${colunas.length > 1 ? 'colunas' : 'uma coluna'} na tabela <code>etapas</code> do Supabase (${scEsc(colunas.join(', '))}). Rode o comando abaixo no SQL Editor do Supabase, recarregue esta página e salve de novo.</span>
+    <pre data-sc-sql>${scEsc(SC_SQL)}</pre>
+    <button type="button" class="btn ghost" data-sc-copiar-sql>Copiar o comando</button>`;
+}
+
+function scMostrarFalta(colunas, depoisDeSalvar) {
+  const caixa = document.querySelector('#modal-sancoes-caso [data-sc-falta]');
+  if (!caixa) return;
+  caixa.hidden = !colunas.length;
+  caixa.classList.toggle('erro', !!depoisDeSalvar);
+  caixa.innerHTML = colunas.length ? scAvisoFaltaHtml(colunas, depoisDeSalvar) : '';
 }
 
 // Linhas do caso aberto no Fluxograma e o resumo que o motor de sanções usa.
@@ -181,6 +214,7 @@ function scRender() {
   if (sub) sub.textContent = `${typeof tituloCaso === 'function' ? tituloCaso(scUI.caso) : `Caso ${scUI.caso}`} · ${primeira.clube || ''}${primeira.origem ? ` · ${primeira.origem}` : ''}`;
   scRenderDecisoes(rows, resolvido);
   scPreencher(rows);
+  scMostrarFalta(scColunasFaltando(), false);
   scRenderArvore(resolvido);
 }
 
@@ -219,8 +253,22 @@ async function scSalvar(event) {
     const resposta = await fetch('/api/etapas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     await tratarRespostaApi(resposta, 'Erro ao salvar as sanções.');
     const aviso = typeof avisoSancaoDetalheIgnorado === 'function' ? avisoSancaoDetalheIgnorado(resposta, sancao) : '';
+    // A data ou o status ficaram de fora por falta de coluna no banco: a
+    // janela continua aberta, com o aviso e o comando que resolve.
+    const naoSalvas = [resposta.headers.get('X-Sancao-Prazos') === 'ignorado' ? 'sancao_prazos' : '', resposta.headers.get('X-Sancao-Status') === 'ignorado' ? 'sancao_status' : ''].filter(Boolean);
     const caso = scUI.caso;
     scUI.salvando = false;
+    if (naoSalvas.length) {
+      if (botao) { botao.disabled = false; botao.textContent = 'Salvar sanções'; }
+      scUI.sujo = false;
+      scMostrarFalta(naoSalvas, true);
+      document.querySelector('#modal-sancoes-caso [data-sc-falta]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      mostrarFeedbackModal('#feedback-sancoes-caso', 'erro', 'A sanção foi salva, mas a data ou o status não: veja o aviso acima.');
+      // Recarrega por trás (a tela só é refeita quando a janela fechar), para
+      // o que foi salvo aparecer ao reabrir.
+      recarregarFluxograma(caso);
+      return;
+    }
     fecharModalSancoesCaso(true);
     await recarregarFluxograma(caso);
     mostrarMensagemFluxograma(aviso ? 'erro' : 'sucesso', aviso || 'Sanções do caso salvas.');
@@ -250,6 +298,12 @@ function ligarModalSancoesCaso() {
       scUI.etapaId = decisao.dataset.scDecisao;
       scRender();
       Array.from(modal.querySelectorAll('[data-sc-decisao]')).find((b) => b.dataset.scDecisao === scUI.etapaId)?.focus();
+      return;
+    }
+    if (e.target.closest('[data-sc-copiar-sql]')) {
+      const botao = e.target.closest('[data-sc-copiar-sql]');
+      const feito = () => { botao.textContent = 'Comando copiado'; };
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(SC_SQL).then(feito).catch(() => { botao.textContent = 'Selecione o texto e copie'; }); else botao.textContent = 'Selecione o texto e copie';
       return;
     }
     if (e.target.closest('[data-sc-nova-etapa]')) { fecharModalSancoesCaso(true); if (typeof abrirModalNovaEtapa === 'function') abrirModalNovaEtapa(); }

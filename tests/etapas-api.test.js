@@ -157,6 +157,9 @@ test('sem as colunas novas: a etapa é salva, avisa pelo cabeçalho e a lista co
   assert.equal(criada.status, 201, 'sem categorias marcadas, a coluna nem vai');
   const lista = await chamar('GET');
   assert.deepEqual([lista.dados[0].sancaoPrazos, lista.dados[0].sancaoDetalhe], [null, { empregados: 'Transferban prospectivo' }]);
+  assert.equal(lista.headers['X-Colunas-Ausentes'], 'sancao_prazos,certificacao_categorias,sancao_status', 'o site fica sabendo o que falta criar');
+  simularColunasCobranca({ temColunas: true });
+  assert.equal((await chamar('GET')).headers['X-Colunas-Ausentes'], undefined);
 });
 
 test('status da sanção (sancao_status): grava só os status conhecidos; sem a coluna, salva o resto e avisa', async () => {

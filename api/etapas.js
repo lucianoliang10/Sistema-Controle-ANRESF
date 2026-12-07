@@ -70,17 +70,29 @@ async function buscarCamposEtapas(supabaseUrl, headers, dadosFluxograma) {
   // sancao_prazos ("Regularizar até" por linha) e certificacao_categorias
   // (categorias das Certificações) também.
   // sancao_status (status de cada linha, dado à mão) é a mais nova.
-  const dados = (await buscar('id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio,sancoes,desfecho,sancoes_fonte,sancao_prazos,certificacao_categorias,sancao_status'))
-    || (await buscar('id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio,sancoes,desfecho,sancoes_fonte,sancao_prazos,certificacao_categorias'))
-    || (await buscar('id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio,sancoes,desfecho,sancoes_fonte'))
-    || (await buscar('id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio'))
-    || (await buscar('id,turma,responsavel,sancao_detalhe,arrecadacao'))
-    || (await buscar('id,turma,responsavel,sancao_detalhe'))
-    || (await buscar('id,turma,responsavel'));
+  const tentativas = [
+    'id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio,sancoes,desfecho,sancoes_fonte,sancao_prazos,certificacao_categorias,sancao_status',
+    'id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio,sancoes,desfecho,sancoes_fonte,sancao_prazos,certificacao_categorias',
+    'id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio,sancoes,desfecho,sancoes_fonte',
+    'id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio',
+    'id,turma,responsavel,sancao_detalhe,arrecadacao',
+    'id,turma,responsavel,sancao_detalhe',
+    'id,turma,responsavel',
+  ];
+  let dados = null;
+  let lidas = '';
+  for (const campos of tentativas) {
+    dados = await buscar(campos);
+    if (dados) { lidas = campos; break; }
+  }
 
   if (!dados) return new Map();
 
-  return new Map(dados.map((etapa) => [String(etapa.id), {
+  // Colunas das sanções do caso que não vieram: o site avisa que a data e o
+  // status ainda não podem ser salvos.
+  const ausentes = COLUNAS_SANCOES_DO_CASO.filter((c) => !lidas.split(',').includes(c));
+
+  const mapa = new Map(dados.map((etapa) => [String(etapa.id), {
     turma: etapa.turma ?? null,
     responsavel: etapa.responsavel ?? null,
     sancaoDetalhe: etapa.sancao_detalhe ?? null,
@@ -93,7 +105,10 @@ async function buscarCamposEtapas(supabaseUrl, headers, dadosFluxograma) {
     certificacaoCategorias: Array.isArray(etapa.certificacao_categorias) ? etapa.certificacao_categorias : null,
     sancaoStatus: etapa.sancao_status ?? null,
   }]));
+  mapa.colunasAusentes = ausentes;
+  return mapa;
 }
+const COLUNAS_SANCOES_DO_CASO = ['sancao_prazos', 'certificacao_categorias', 'sancao_status'];
 
 // ---- Data de envio (coluna etapas.data_envio) ----
 // Dia em que a etapa foi de fato enviada/concluída. A "data da etapa" marca o
@@ -311,6 +326,8 @@ async function listarEtapas(req, res) {
     })
     : dados;
 
+  // Diz ao site quais colunas das sanções do caso faltam no banco.
+  if (camposPorEtapa.colunasAusentes && camposPorEtapa.colunasAusentes.length) res.setHeader('X-Colunas-Ausentes', camposPorEtapa.colunasAusentes.join(','));
   return responder(res, 200, dadosComCampos);
 }
 
