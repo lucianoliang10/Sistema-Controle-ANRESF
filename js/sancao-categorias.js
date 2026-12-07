@@ -21,6 +21,17 @@
 //     Panorama já leem, então esses painéis seguem funcionando como antes.
 // Etapa antiga só tem o texto: ao editar, ele aparece na linha "Geral" (ou na
 // primeira linha livre).
+//
+// Nas etapas que APLICAM sanção (Acórdão, Decisão da Presidência,
+// Reconsideração, Plenário), cada linha tem também "Regularizar até": o prazo
+// dado ao clube para aquela linha. Fica na coluna sancao_prazos, com as mesmas
+// chaves: { <chave>: 'aaaa-mm-dd', livre: [{ indice, ate }] }, só com as
+// linhas preenchidas. No Auto de Infração (sanção só proposta) não aparece, e
+// fica desligado na linha vazia ou só com advertência.
+//
+// As Certificações de Cumprimento e de Descumprimento dizem a que linhas se
+// referem (coluna certificacao_categorias: lista de chaves, ou ['todas']).
+// Sem nada marcado, valem para o processo todo, como antes.
 
 const SANC_CATEGORIAS_DIVIDA = [
   { chave: 'transicao', rotulo: 'Dívida em transição', curto: 'Transição' },
@@ -215,23 +226,33 @@ function sancBlocoHtml() {
             <legend data-sanc-titulo>Sanção</legend>
             <p class="sanc-ajuda" data-sanc-ajuda></p>
             <div class="sanc-ref-auto" data-sanc-ref-auto hidden></div>
+            <p class="sanc-ajuda sanc-ate-ajuda" data-sanc-ate-ajuda hidden><b>Regularizar até:</b> o prazo que a decisão deu ao clube em cada linha. Deixe em branco se não houver prazo. Fica desligado na linha vazia ou só com advertência. Não muda o "Prazo final" da etapa.</p>
+            <div class="sanc-cab" data-sanc-cab hidden><span>Categoria</span><span>Sanção</span><span>Regularizar até</span></div>
             <div class="sanc-linhas" data-sanc-linhas></div>
             <p class="sanc-resumo" data-sanc-resumo hidden></p>
           </fieldset>`;
 }
 
-function sancLinhaFixaHtml(c) {
-  return `
-      <label class="sanc-linha${c.chave === 'geral' ? ' sanc-linha-geral' : ''}">
-        <span class="sanc-rotulo">${esc(c.rotulo)}</span>
-        <span class="sanc-campo">
-          <input type="text" name="sanc_${c.chave}" data-sanc-cat="${c.chave}" data-sugestoes="sancao:${c.chave}" data-sugestoes-partes autocomplete="off" placeholder="${c.chave === 'geral' ? 'Ex.: Advertência, Arquivamento' : c.chave === 'omissao' ? 'Ex.: Advertência + Multa 20k' : 'Nenhuma'}">
-          <small class="sanc-ref" data-sanc-ref="${c.chave}" hidden></small>
-        </span>
-      </label>`;
+// Campo "Regularizar até" de uma linha (escondido fora das etapas que
+// aplicam sanção).
+function sancAteHtml(atributo, rotulo, valor = '') {
+  return `<span class="sanc-ate" data-sanc-ate-wrap hidden><input type="date" ${atributo} aria-label="Regularizar até: ${esc(rotulo)}" title="Regularizar até" value="${esc(valor)}"></span>`;
 }
 
-function sancLinhaLivreHtml(i, motivo = '', sancao = '') {
+function sancLinhaFixaHtml(c) {
+  return `
+      <div class="sanc-linha${c.chave === 'geral' ? ' sanc-linha-geral' : ''}">
+        <label class="sanc-rotulo" for="sanc-${c.chave}-${sancSeq}">${esc(c.rotulo)}</label>
+        <span class="sanc-campo">
+          <input type="text" id="sanc-${c.chave}-${sancSeq}" name="sanc_${c.chave}" data-sanc-cat="${c.chave}" data-sugestoes="sancao:${c.chave}" data-sugestoes-partes autocomplete="off" placeholder="${c.chave === 'geral' ? 'Ex.: Advertência, Arquivamento' : c.chave === 'omissao' ? 'Ex.: Advertência + Multa 20k' : 'Nenhuma'}">
+          <small class="sanc-ref" data-sanc-ref="${c.chave}" hidden></small>
+        </span>
+        ${sancAteHtml(`data-sanc-ate="${c.chave}"`, c.rotulo)}
+      </div>`;
+}
+let sancSeq = 0;
+
+function sancLinhaLivreHtml(i, motivo = '', sancao = '', ate = '') {
   return `
       <div class="sanc-linha sanc-linha-livre" data-sanc-livre="${i}">
         <span class="sanc-campo">
@@ -240,6 +261,7 @@ function sancLinhaLivreHtml(i, motivo = '', sancao = '') {
         <span class="sanc-campo">
           <input type="text" data-sanc-livre-sancao data-sugestoes="sancao:livre" data-sugestoes-partes autocomplete="off" placeholder="Sanção" aria-label="Sanção" value="${esc(sancao)}">
         </span>
+        ${sancAteHtml('data-sanc-livre-ate', motivo || `linha ${i + 1}`, ate)}
         <button type="button" class="icon-btn sanc-remover" data-sanc-remover title="Remover linha" aria-label="Remover linha">×</button>
       </div>`;
 }
@@ -263,7 +285,51 @@ function sancLinhasLivres(form) {
   return Array.from(form?.querySelectorAll('[data-sanc-livre]') || []).map((el) => ({
     motivo: el.querySelector('[data-sanc-livre-motivo]')?.value || '',
     sancao: el.querySelector('[data-sanc-livre-sancao]')?.value || '',
+    ate: el.querySelector('[data-sanc-livre-ate]')?.value || '',
   }));
+}
+
+// A linha pede prazo? Só quando tem alguma sanção além da advertência (e não
+// é só arquivamento, indeferimento ou "sem sanção").
+function sancLinhaPedePrazo(texto) {
+  const t = String(texto || '').trim();
+  if (!t) return false;
+  if (typeof sxLerTexto === 'function') return sxLerTexto(t).itens.some((it) => it.tipo !== 'advertencia');
+  return sancPartesDoTexto(t).some((p) => !/^(advert|arquiv|indefer|sem-sanc)/.test(normStatus(p)));
+}
+
+// "Regularizar até" do formulário: { <chave>: data, livre: [{ indice, ate }] }
+// ou null. Só as linhas ligadas e preenchidas; o índice das livres conta só
+// as linhas preenchidas (o mesmo de sancao_detalhe.livre).
+function lerPrazosDoForm(form) {
+  const area = form?.querySelector('[data-sanc-linhas]');
+  if (!area || area.dataset.sancComPrazo !== '1') return null;
+  const obj = {};
+  area.querySelectorAll('[data-sanc-ate]').forEach((campo) => { if (!campo.disabled && campo.value) obj[campo.dataset.sancAte] = campo.value; });
+  const livre = [];
+  sancLinhasLivres(form).filter((l) => l.motivo.trim() || l.sancao.trim()).forEach((l, indice) => { if (l.ate && sancLinhaPedePrazo(l.sancao)) livre.push({ indice, ate: l.ate }); });
+  if (livre.length) obj.livre = livre;
+  return Object.keys(obj).length ? obj : null;
+}
+
+// Liga ou desliga o "Regularizar até" de cada linha conforme o texto.
+function sancAtualizarCamposAte(form) {
+  const area = form?.querySelector('[data-sanc-linhas]');
+  if (!area) return;
+  const comPrazo = area.dataset.sancComPrazo === '1';
+  area.classList.toggle('com-prazo', comPrazo);
+  const cab = form.querySelector('[data-sanc-cab]');
+  if (cab) cab.hidden = !comPrazo;
+  const ajuda = form.querySelector('[data-sanc-ate-ajuda]');
+  if (ajuda) ajuda.hidden = !comPrazo;
+  area.querySelectorAll('[data-sanc-ate-wrap]').forEach((wrap) => {
+    wrap.hidden = !comPrazo;
+    const linha = wrap.closest('.sanc-linha');
+    const texto = linha?.querySelector('[data-sanc-cat],[data-sanc-livre-sancao]')?.value || '';
+    const campo = wrap.querySelector('input');
+    const pede = comPrazo && sancLinhaPedePrazo(texto);
+    if (campo) { campo.disabled = !pede; campo.title = pede ? 'Regularizar até' : 'Sem prazo: a linha está vazia ou só tem advertência'; }
+  });
 }
 
 function lerDetalheDoForm(form) {
@@ -278,7 +344,7 @@ function lerBlocoSancao(form) {
   const bloco = form?.querySelector('[data-sanc-bloco]');
   const visivel = !!bloco && !bloco.hidden;
   const detalhe = visivel ? lerDetalheDoForm(form) : null;
-  return { visivel, detalhe, resumo: detalhe ? sancResumoDetalhe(detalhe) : '' };
+  return { visivel, detalhe, resumo: detalhe ? sancResumoDetalhe(detalhe) : '', prazos: visivel && detalhe ? lerPrazosDoForm(form) : null };
 }
 
 function atualizarResumoSancao(form) {
@@ -311,20 +377,34 @@ function sancOrigemDoForm(form) {
 
 // (Re)monta as linhas do bloco para o modo, mantendo o que já estava digitado
 // nas chaves que continuam existindo. `det` preenche a partir de um registro.
-function montarLinhasSancao(form, modo, det) {
+function montarLinhasSancao(form, modo, det, prazos) {
   const area = form?.querySelector('[data-sanc-linhas]');
   if (!area) return;
   const atual = det || lerDetalheDoForm(form) || {};
+  // Datas: as do registro (ao editar) ou as já digitadas.
+  const datas = {};
+  if (prazos) {
+    Object.keys(prazos).forEach((k) => { if (k !== 'livre') datas[k] = prazos[k]; });
+    (Array.isArray(prazos.livre) ? prazos.livre : []).forEach((l) => { datas[`livre:${l.indice}`] = l.ate; });
+  } else {
+    area.querySelectorAll('[data-sanc-ate]').forEach((campo) => { if (campo.value) datas[campo.dataset.sancAte] = campo.value; });
+    sancLinhasLivres(form).filter((l) => l.motivo.trim() || l.sancao.trim()).forEach((l, i) => { if (l.ate) datas[`livre:${i}`] = l.ate; });
+  }
   area.dataset.sancModo = modo;
+  sancSeq += 1;
   const cats = sancCategoriasDoModo(modo);
   let html = cats.map(sancLinhaFixaHtml).join('');
   if (modo === 'livre') {
-    const livres = (atual.livre && atual.livre.length) ? atual.livre : [];
+    const livres = (atual.livre && atual.livre.length) ? atual.livre.slice() : [];
     while (livres.length < SANC_LIVRE_MIN) livres.push({ motivo: '', sancao: '' });
-    html += livres.map((l, i) => sancLinhaLivreHtml(i, l.motivo, l.sancao)).join('') + sancLivreRodapeHtml();
+    html += livres.map((l, i) => sancLinhaLivreHtml(i, l.motivo, l.sancao, datas[`livre:${i}`] || '')).join('') + sancLivreRodapeHtml();
   }
   area.innerHTML = html;
-  cats.forEach((c) => { const campo = area.querySelector(`[data-sanc-cat="${c.chave}"]`); if (campo && atual[c.chave]) campo.value = atual[c.chave]; });
+  cats.forEach((c) => {
+    const campo = area.querySelector(`[data-sanc-cat="${c.chave}"]`); if (campo && atual[c.chave]) campo.value = atual[c.chave];
+    const data = area.querySelector(`[data-sanc-ate="${c.chave}"]`); if (data && datas[c.chave]) data.value = datas[c.chave];
+  });
+  sancAtualizarCamposAte(form);
   if (typeof ligarSugestoesEtapa === 'function') ligarSugestoesEtapa(form);
 }
 
@@ -334,6 +414,7 @@ function sancAdicionarLinhaLivre(form, motivo = '', sancao = '') {
   if (!area || !rodape) return;
   const i = area.querySelectorAll('[data-sanc-livre]').length;
   rodape.insertAdjacentHTML('beforebegin', sancLinhaLivreHtml(i, motivo, sancao));
+  sancAtualizarCamposAte(form);
   if (typeof ligarSugestoesEtapa === 'function') ligarSugestoesEtapa(form);
   area.querySelector(`[data-sanc-livre="${i}"] [data-sanc-livre-motivo]`)?.focus();
 }
@@ -347,12 +428,13 @@ function sancRemoverLinhaLivre(form, botao) {
   } else {
     linha.remove();
   }
+  sancAtualizarCamposAte(form);
   atualizarResumoSancao(form);
 }
 
 // Mostra/esconde o bloco conforme o nome da etapa, monta as linhas conforme a
 // origem do caso e, no acórdão, mostra a sanção proposta no Auto de Infração.
-function atualizarBlocoSancao(form, det) {
+function atualizarBlocoSancao(form, det, prazos) {
   const bloco = form?.querySelector('[data-sanc-bloco]');
   if (!bloco) return;
   const nome = form.nome_etapa?.value || '';
@@ -361,7 +443,11 @@ function atualizarBlocoSancao(form, det) {
   const origem = sancOrigemDoForm(form);
   const modo = sancModoOrigem(origem);
   const area = bloco.querySelector('[data-sanc-linhas]');
-  if (det !== undefined || area?.dataset.sancModo !== modo) montarLinhasSancao(form, modo, det || undefined);
+  // "Regularizar até" só onde a sanção é aplicada (não no Auto de Infração
+  // nem na Decisão de Indeferimento).
+  if (area) area.dataset.sancComPrazo = tipo === 'aplicada' && !normStatus(nome).includes('indeferimento') ? '1' : '';
+  if (det !== undefined || area?.dataset.sancModo !== modo) montarLinhasSancao(form, modo, det || undefined, prazos);
+  else sancAtualizarCamposAte(form);
 
   const titulo = bloco.querySelector('[data-sanc-titulo]');
   if (titulo) titulo.textContent = `${tipo === 'aplicada' ? 'Sanção aplicada' : 'Sanção proposta'} · ${SANC_MODOS[modo].rotulo}${origem ? ` (${origem})` : ''}`;
@@ -390,10 +476,12 @@ function atualizarBlocoSancao(form, det) {
     }
   }
   atualizarResumoSancao(form);
+  if (typeof atualizarBlocoCertificacao === 'function') atualizarBlocoCertificacao(form);
 }
 
 function limparBlocoSancao(form) {
-  atualizarBlocoSancao(form, {});
+  atualizarBlocoSancao(form, {}, {});
+  atualizarBlocoCertificacao(form, []);
 }
 
 // Preenche ao editar. Etapa antiga (só texto) vai inteira para "Geral" ou,
@@ -406,7 +494,10 @@ function preencherBlocoSancao(form, registro) {
     const modo = sancModoOrigem(sancOrigemDoForm(form));
     det = modo === 'livre' ? { livre: [{ motivo: '', sancao: texto }] } : modo === 'unico' ? { omissao: texto } : { geral: texto };
   }
-  atualizarBlocoSancao(form, det || {});
+  let prazos = registro?.sancaoPrazos ?? registro?.sancao_prazos ?? null;
+  if (typeof prazos === 'string') { try { prazos = JSON.parse(prazos); } catch (e) { prazos = null; } }
+  atualizarBlocoSancao(form, det || {}, prazos && typeof prazos === 'object' ? prazos : {});
+  atualizarBlocoCertificacao(form, registro?.certificacaoCategorias ?? registro?.certificacao_categorias ?? []);
 }
 
 function copiarPropostaDoAuto(form) {
@@ -432,15 +523,95 @@ function ligarBlocoSancao(form) {
   form.dataset.sancLigado = '1';
   form.addEventListener('input', (e) => {
     const t = e.target;
-    if (t?.dataset && ('sancCat' in t.dataset || 'sancLivreMotivo' in t.dataset || 'sancLivreSancao' in t.dataset)) atualizarResumoSancao(form);
+    if (t?.dataset && ('sancCat' in t.dataset || 'sancLivreMotivo' in t.dataset || 'sancLivreSancao' in t.dataset)) { atualizarResumoSancao(form); sancAtualizarCamposAte(form); }
     if (t?.name === 'nome_etapa') atualizarBlocoSancao(form);
   });
   form.addEventListener('change', (e) => {
     if (e.target?.name === 'caso_id' || e.target?.name === 'nome_etapa') atualizarBlocoSancao(form);
+    if (e.target?.dataset && 'certCat' in e.target.dataset) certMarcar(form, e.target);
   });
   form.addEventListener('click', (e) => {
     if (e.target?.closest?.('[data-sanc-copiar]')) { e.preventDefault(); copiarPropostaDoAuto(form); }
     else if (e.target?.closest?.('[data-sanc-adicionar]')) { e.preventDefault(); sancAdicionarLinhaLivre(form); }
     else if (e.target?.closest?.('[data-sanc-remover]')) { e.preventDefault(); sancRemoverLinhaLivre(form, e.target.closest('[data-sanc-remover]')); }
   });
+}
+
+// ---------- Certificações: a que categorias se referem ----------
+
+function certBlocoHtml() {
+  return `
+          <fieldset class="full sanc-bloco cert-bloco" data-cert-bloco hidden>
+            <legend data-cert-titulo>Categorias certificadas</legend>
+            <p class="sanc-ajuda" data-cert-ajuda></p>
+            <div class="cert-opcoes" data-cert-opcoes></div>
+          </fieldset>`;
+}
+
+function certEhCertificacao(nome) {
+  const n = normStatus(nome);
+  return n.includes('certifica') && n.includes('cumpriment');
+}
+
+// Última decisão do caso com sanção por categoria (para mostrar o que cada
+// linha tinha e, no modo livre, quais linhas existem).
+function certDecisaoDeReferencia(form) {
+  const id = sancCasoBancoIdDoForm(form);
+  const rows = typeof dadosFluxograma !== 'undefined' && Array.isArray(dadosFluxograma) ? dadosFluxograma : [];
+  const editando = form.id?.value ? String(form.id.value) : '';
+  const decisoes = rows.filter((r) => String(r.caso_banco_id) === String(id) && String(r.etapa_banco_id) !== editando && sancTipoEtapa(r.etapa) === 'aplicada' && sancDetalheDaLinha(r));
+  return decisoes.sort((a, b) => (Number(a.ordem) || 0) - (Number(b.ordem) || 0)).pop() || null;
+}
+
+// Opções: as categorias do modo de origem do caso (ou as linhas livres da
+// decisão), mais "Todas".
+function certOpcoes(form) {
+  const modo = sancModoOrigem(sancOrigemDoForm(form));
+  const ref = certDecisaoDeReferencia(form);
+  const det = ref ? sancDetalheDaLinha(ref) : null;
+  if (modo === 'livre') {
+    return { modo, ref, opcoes: ((det && det.livre) || []).filter((l) => l.sancao).map((l, i) => ({ chave: `livre:${i}`, rotulo: l.motivo || `Linha ${i + 1}`, texto: l.sancao })) };
+  }
+  return { modo, ref, opcoes: sancCategoriasDoModo(modo).map((c) => ({ chave: c.chave, rotulo: c.rotulo, texto: det ? det[c.chave] || '' : '' })) };
+}
+
+function atualizarBlocoCertificacao(form, marcadas) {
+  const bloco = form?.querySelector('[data-cert-bloco]');
+  if (!bloco) return;
+  const nome = form.nome_etapa?.value || '';
+  const visivel = certEhCertificacao(nome);
+  bloco.hidden = !visivel;
+  if (!visivel) return;
+  let lista = marcadas;
+  if (typeof lista === 'string') { try { lista = JSON.parse(lista); } catch (e) { lista = []; } }
+  const atuais = Array.isArray(lista) ? lista.map(String) : Array.from(bloco.querySelectorAll('[data-cert-cat]:checked')).map((c) => c.value);
+  const { opcoes, ref } = certOpcoes(form);
+  const descumpre = normStatus(nome).includes('descumpriment');
+  const titulo = bloco.querySelector('[data-cert-titulo]');
+  if (titulo) titulo.textContent = descumpre ? 'Categorias descumpridas' : 'Categorias cumpridas';
+  const ajuda = bloco.querySelector('[data-cert-ajuda]');
+  if (ajuda) {
+    ajuda.innerHTML = `Marque as categorias a que esta certificação se refere. ${descumpre ? 'Só as sanções condicionais dessas linhas seguem para execução.' : 'Só as sanções condicionais dessas linhas ficam sem efeito por cumprimento.'} As outras linhas continuam como estão. Sem nada marcado, ou com <b>Todas</b>, vale para o processo todo.`
+      + (ref ? ` <span class="cert-ref">Decisão de referência: ${esc(ref.etapa)}${ref.id ? ` ${esc(ref.id)}` : ''}.</span>` : '');
+  }
+  const todas = atuais.includes('todas');
+  const caixa = (chave, rotulo, texto) => `<label class="cert-opcao${texto ? '' : ' sem-sancao'}"><input type="checkbox" value="${esc(chave)}" data-cert-cat${atuais.includes(chave) || (todas && chave === 'todas') ? ' checked' : ''}><span><b>${esc(rotulo)}</b>${texto ? `<small>${esc(texto)}</small>` : chave === 'todas' ? '<small>vale para o processo todo</small>' : '<small>sem sanção nesta linha</small>'}</span></label>`;
+  const area = bloco.querySelector('[data-cert-opcoes]');
+  area.innerHTML = caixa('todas', 'Todas', '') + (opcoes.length ? opcoes.map((o) => caixa(o.chave, o.rotulo, o.texto)).join('') : '<p class="sanc-ajuda">A decisão do caso não tem linhas por motivo: a certificação vale para o processo todo.</p>');
+}
+
+// "Todas" desmarca as outras, e qualquer outra desmarca "Todas".
+function certMarcar(form, caixa) {
+  const bloco = form?.querySelector('[data-cert-bloco]');
+  if (!bloco || !caixa.checked) return;
+  bloco.querySelectorAll('[data-cert-cat]').forEach((c) => { if (c !== caixa && (caixa.value === 'todas' || c.value === 'todas')) c.checked = false; });
+}
+
+// { visivel, categorias: null | ['todas'] | [chaves] }
+function lerBlocoCertificacao(form) {
+  const bloco = form?.querySelector('[data-cert-bloco]');
+  const visivel = !!bloco && !bloco.hidden;
+  if (!visivel) return { visivel, categorias: null };
+  const marcadas = Array.from(bloco.querySelectorAll('[data-cert-cat]:checked')).map((c) => c.value);
+  return { visivel, categorias: marcadas.includes('todas') ? ['todas'] : (marcadas.length ? marcadas : null) };
 }

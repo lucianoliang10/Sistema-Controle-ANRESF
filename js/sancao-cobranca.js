@@ -12,7 +12,13 @@
 //     texto, conta em dias úteis (RI, art. 34, § 2º): começa no 1º dia útil
 //     depois da notificação e, se terminar em dia não útil, passa para o
 //     próximo dia útil. Dias úteis pelo calendário de js/prazo-calculo.js;
-//   * vencimento: o corrigido à mão, ou o prazo final da etapa, ou o calculado;
+//   * vencimento, nesta ordem: o corrigido à mão (sancoes_cobranca); o
+//     "Regularizar até" da linha da sanção por categoria (o mais próximo entre
+//     as linhas em aberto); o calculado do prazo do texto ou da Ordem; ou
+//     nenhum. O "Prazo final" da etapa não entra: ele é o prazo da etapa;
+//   * certificação: a de Cumprimento encerra o item quando alcança todas as
+//     linhas dele (sem categoria ou com "Todas", alcança todas); a de
+//     Descumprimento vale para o item quando alcança alguma linha dele;
 //   * status: em_prazo | vence_em_breve (7 dias ou menos) |
 //     vencido_sem_comprovacao | pago | cumprido | executado | suspenso;
 //   * pagamentos (só multa): os registrados à mão e, sem eles, o "quanto já
@@ -157,12 +163,24 @@ function cbItem(p, d, it, manual, hojeIso) {
     if (doTexto) prazo = { ...doTexto, origem: doTexto.explicito ? 'texto da sanção' : 'texto da sanção, contado em dias úteis (RI, art. 34, § 2º)' };
   }
 
-  // Vencimento: à mão > prazo final da etapa > calculado.
-  const prazoEtapa = cbIso(base.prazoFinal);
+  // Certificações de Cumprimento que alcançam o item, e as linhas cumpridas.
+  const certsCumprimento = p.certificacoes.filter((r) => isFinalizada(r) && cbDepois(d.row, r) && sxCertificacaoAlcanca(r, it));
+  const linhas = it.linhas || [];
+  const linhaCumprida = (l) => l.situacao === 'sem_efeito' || certsCumprimento.some((r) => { const cats = sxCategoriasCertificacao(r); return !cats || cats.has(l.chave); });
+  const linhasAbertas = linhas.filter((l) => !linhaCumprida(l));
+  const cumpridoTodo = certsCumprimento.length > 0 && (!linhas.length || !linhasAbertas.length);
+
+  // Vencimento: à mão > "Regularizar até" da linha > calculado > nenhum.
   const calculado = prazo && inicio.data ? cbCalcularVencimento(inicio.data, prazo.dias, prazo.contagem) : '';
+  const regularizar = sxRegularizarAte({ linhas: linhasAbertas.length || !linhas.length ? linhasAbertas : linhas });
+  const deLinha = regularizar ? {
+    data: regularizar.data,
+    origem: `regularizar até · ${regularizar.linha.rotulo} · ${regularizar.linha.decisao ? cbRotuloEtapa(regularizar.linha.decisao) : 'decisão'}`,
+    linha: regularizar.linha, outras: regularizar.outras,
+  } : null;
   let vencimento = { data: '', origem: '' };
-  if (m.vencimento && m.vencimento.data) vencimento = { data: m.vencimento.data, origem: 'corrigido à mão', autor: m.vencimento.autor, em: m.vencimento.em, motivo: m.vencimento.motivo || '', calculado: calculado || prazoEtapa };
-  else if (prazoEtapa && !(m.prazo && m.prazo.dias)) vencimento = { data: prazoEtapa, origem: `prazo final ${base === d.row ? 'do acórdão' : 'da Ordem de Cumprimento'}`, calculado };
+  if (m.vencimento && m.vencimento.data) vencimento = { data: m.vencimento.data, origem: 'corrigido à mão', autor: m.vencimento.autor, em: m.vencimento.em, motivo: m.vencimento.motivo || '', calculado: (deLinha && deLinha.data) || calculado };
+  else if (deLinha) vencimento = { ...deLinha, calculado };
   else if (calculado) vencimento = { data: calculado, origem: `${cbTextoPrazo(prazo)} a partir de ${cbBr(inicio.data)} (${prazo.origem})` };
 
   // Valor e pagamentos (só multa).
@@ -179,8 +197,9 @@ function cbItem(p, d, it, manual, hojeIso) {
   const pagoEm = pagamentos.map((x) => x.data).filter(Boolean).sort().pop() || '';
 
   // Certificações, Ordem e recurso.
-  const certificacao = p.certificacoes.find((r) => isFinalizada(r) && cbDepois(d.row, r));
-  const descumprimento = (p.descumprimentos || []).find((r) => cbDepois(d.row, r));
+  const certificacao = cumpridoTodo ? certsCumprimento[certsCumprimento.length - 1] : null;
+  if (certsCumprimento.length && !cumpridoTodo) pend.push(`cumprimento certificado só em parte (${linhas.filter(linhaCumprida).map((l) => l.rotulo).join(', ')}); falta ${linhasAbertas.map((l) => l.rotulo).join(', ')}`);
+  const descumprimento = (p.descumprimentos || []).find((r) => cbDepois(d.row, r) && sxCertificacaoAlcanca(r, it));
   const suspensao = cbSuspensao(p, d.row);
 
   let status;
@@ -210,8 +229,9 @@ function cbItem(p, d, it, manual, hojeIso) {
 
   // Vínculos e linha do tempo.
   const vinculos = [{ papel: 'Decisão', row: d.row }];
-  p.certificacoes.forEach((r) => vinculos.push({ papel: 'Certificação de Cumprimento', row: r }));
-  (p.descumprimentos || []).forEach((r) => vinculos.push({ papel: 'Certificação de Descumprimento', row: r }));
+  const categorias = (r) => { const cats = sxCategoriasCertificacao(r); return cats ? ` · ${linhas.filter((l) => cats.has(l.chave)).map((l) => l.rotulo).join(', ') || 'outras categorias'}` : ''; };
+  p.certificacoes.filter((r) => sxCertificacaoAlcanca(r, it)).forEach((r) => vinculos.push({ papel: `Certificação de Cumprimento${categorias(r)}`, row: r }));
+  (p.descumprimentos || []).filter((r) => sxCertificacaoAlcanca(r, it)).forEach((r) => vinculos.push({ papel: `Certificação de Descumprimento${categorias(r)}`, row: r }));
   p.filhos.forEach((f) => { if (cbEhOrdem(f.row) || f.row === executadaPor) vinculos.push({ papel: cbEhOrdem(f.row) ? 'Ordem de Cumprimento' : 'Execução', row: f.row }); });
   p.rows.filter((r) => cbEhAdmissao(r) && cbDepois(d.row, r)).forEach((r) => vinculos.push({ papel: `Admissão de Recurso (${cbEfeitoAdmissao(r)})`, row: r }));
   p.filhos.filter((f) => f.papel === 'recurso').forEach((f) => vinculos.push({ papel: 'Recurso', row: f.row }));
@@ -228,6 +248,7 @@ function cbItem(p, d, it, manual, hojeIso) {
     decisao: d, item: it, tipo: it.tipo, modalidade: it.modalidade, fase: recolhimento ? 'recolhimento' : 'regularizacao',
     base, ordem: ordemDaMulta, inicio, prazo, vencimento, valor, pagamentos, pago, saldo, pagoEm,
     status, aberto, dias, encerradoEm, suspensao, certificacao, descumprimento, pendencias: pend, vinculos, linhaDoTempo,
+    linhas: linhas.map((l) => ({ ...l, cumprida: linhaCumprida(l) })), situacaoPor: it.certificadaPor || it.descumprimentoPor || certificacao || descumprimento || certsCumprimento[certsCumprimento.length - 1] || null,
     historico: Array.isArray(m.historico) ? m.historico : [],
   };
 }
@@ -285,8 +306,19 @@ function cbTextoSituacao(x) {
   if (x.status === 'suspenso') return `suspens${a} (recurso)`;
   if (x.dias === null) return x.pendencias.includes('sem Ordem de Cumprimento') ? 'sem vencimento, sem Ordem' : 'sem vencimento';
   if (x.dias < 0) return `vencid${a} há ${-x.dias} ${x.dias === -1 ? 'dia' : 'dias'}`;
-  if (x.dias === 0) return 'vence hoje';
+  if (x.dias === 0) return x.vencimento.linha ? 'regularizar até hoje' : 'vence hoje';
+  // Data do "Regularizar até" da decisão: com o ano, como na decisão.
+  if (x.vencimento.linha) return `regularizar até ${cbBr(x.vencimento.data)}`;
   return `vence em ${cbBr(x.vencimento.data).slice(0, 5)}`;
+}
+
+// Linhas do item para o painel e o detalhe: "Empregados: regularizar até
+// 13/11/2026 · cumprida (Certificação de Cumprimento 012/2026)".
+function cbTextoLinhas(x) {
+  return (x.linhas || []).map((l) => {
+    const sit = l.cumprida ? `cumprida${l.certificadaPor ? ` (${cbRotuloEtapa(l.certificadaPor)})` : ''}` : (l.situacao === 'executada' ? 'executada' : 'em aberto');
+    return `${l.rotulo}: ${l.ate ? `regularizar até ${cbBr(l.ate)}` : 'sem data'} · ${sit}`;
+  });
 }
 
 // Texto curto para a Diretoria (WhatsApp ou e-mail).
@@ -326,5 +358,5 @@ function cbResumoDiretoria(itens, { hojeIso = cbHojeIso(), recursosPendentes = [
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { CB_STATUS, CB_ORDEM_STATUS, CB_ABERTOS, cbIso, cbBr, cbCalcularVencimento, cbLerPrazo, cbTextoPrazo, cbMontar, cbResumoMultas, cbListas, cbTextoSituacao, cbResumoDiretoria };
+  module.exports = { CB_STATUS, CB_ORDEM_STATUS, CB_ABERTOS, cbIso, cbBr, cbTextoLinhas, cbCalcularVencimento, cbLerPrazo, cbTextoPrazo, cbMontar, cbResumoMultas, cbListas, cbTextoSituacao, cbResumoDiretoria };
 }

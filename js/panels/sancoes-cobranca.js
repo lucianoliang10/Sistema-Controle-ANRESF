@@ -92,7 +92,7 @@ function cbLinhaFaixa(x) {
       <button type="button" class="cb-faixa-item" data-sx-cb="${esc(x.chave)}">
         <span class="cb-faixa-clube">${esc(x.clube)} <small>${esc(opCasoTitulo(x.caso))}</small></span>
         <span class="cb-faixa-sancao">${esc(SX_TIPOS[x.tipo].rotulo)}${valor ? ` ${esc(cbReais(valor))}` : ''}${x.pendencias.length ? ` <small class="cb-pend" title="${esc(x.pendencias.join(' · '))}">${esc(x.pendencias[0])}</small>` : ''}</span>
-        <span class="cb-faixa-quando">${esc(cbTextoSituacao(x))}</span>
+        <span class="cb-faixa-quando">${esc(cbTextoSituacao(x))}${x.vencimento.outras && x.vencimento.outras.length ? ` <small title="${esc(x.vencimento.outras.map((o) => `${o.rotulo}: regularizar até ${cbBr(o.ate)}`).join(' · '))}">+${x.vencimento.outras.length} ${x.vencimento.outras.length === 1 ? 'linha' : 'linhas'}</small>` : ''}${x.vencimento.linha ? `<small class="cb-faixa-linha">${esc(x.vencimento.linha.rotulo)}</small>` : ''}</span>
       </button>
       <button type="button" class="sx-vinculo cb-ir" data-sx-ir="${esc(x.etapaId)}">ver decisão</button></li>`;
 }
@@ -149,7 +149,10 @@ function cbPainelHtml() {
         ${campo('Prazo', esc(cbTextoPrazo(x.prazo)), x.prazo ? x.prazo.origem : 'o texto não diz o prazo')}
         ${campo('Vencimento', esc(cbBr(x.vencimento.data)), `${x.vencimento.origem || 'sem notificação ou sem prazo'}${x.vencimento.autor ? ` · ${x.vencimento.autor}, ${cbDataHora(x.vencimento.em)}` : ''}${x.vencimento.calculado && x.vencimento.origem === 'corrigido à mão' ? ` · o calculado seria ${cbBr(x.vencimento.calculado)}` : ''}`)}
         ${x.suspensao ? campo('Suspensão', esc(x.suspensao.motivo), cbRotuloEtapa(x.suspensao.row)) : ''}
+        ${x.situacaoPor ? campo('Situação mudada por', esc(cbRotuloEtapa(x.situacaoPor)), `${cbBr(cbIso(x.situacaoPor.dataEnvio || x.situacaoPor.dataEtapa)) || 'sem data'}${(() => { const cats = typeof sxCategoriasCertificacao === 'function' ? sxCategoriasCertificacao(x.situacaoPor) : null; return cats ? ` · categorias: ${(x.linhas || []).filter((l) => cats.has(l.chave)).map((l) => l.rotulo).join(', ') || [...cats].join(', ')}` : ''; })()}`) : ''}
       </div>
+      ${x.linhas && x.linhas.length ? `<section class="cb-secao"><h4>Linhas da decisão</h4><p class="op-muted">De onde vem esta sanção${x.item.linhasDe ? ` (${esc(cbRotuloEtapa(x.item.linhasDe))})` : ''}. O vencimento usa o "Regularizar até" mais próximo entre as linhas em aberto.</p>
+        <ul class="cb-linhas">${x.linhas.map((l) => `<li class="${l.cumprida ? 'cumprida' : ''}${x.vencimento.linha && x.vencimento.linha.chave === l.chave ? ' usada' : ''}"><b>${esc(l.rotulo)}</b><span>${l.ate ? `regularizar até ${esc(cbBr(l.ate))}` : 'sem data'}</span><small>${l.cumprida ? `cumprida${l.certificadaPor ? ` · ${esc(cbRotuloEtapa(l.certificadaPor))}` : ''}` : (l.situacao === 'executada' ? 'executada' : 'em aberto')}${x.vencimento.linha && x.vencimento.linha.chave === l.chave ? ' · usada no vencimento' : ''}</small></li>`).join('')}</ul></section>` : ''}
       <section class="cb-secao"><h4>Linha do tempo</h4><ol class="cb-tl">${x.linhaDoTempo.map(evento).join('')}</ol></section>
       ${pagamentos}
       <section class="cb-secao"><h4>Corrigir</h4>
@@ -290,11 +293,11 @@ function cbCopiadoHtml() {
 
 function cbLinhasExport(ui = sxUI) {
   const n = (v) => (v === null || v === undefined || v === '' ? '' : { n: Number(v) });
-  const cab = ['Caso', 'Clube', 'Série', 'Processo', 'Decisão', 'Sanção', 'Modalidade', 'Fase', 'Situação da cobrança', 'Situação em texto', 'Valor (R$)', 'Pago (R$)', 'Saldo (R$)', 'Pago em', 'Notificação', 'Origem da notificação', 'Prazo', 'Origem do prazo', 'Vencimento', 'Origem do vencimento', 'Dias para o vencimento', 'Pendências', 'Ordem de Cumprimento', 'Suspensão'];
+  const cab = ['Caso', 'Clube', 'Série', 'Processo', 'Decisão', 'Sanção', 'Modalidade', 'Fase', 'Situação da cobrança', 'Situação em texto', 'Valor (R$)', 'Pago (R$)', 'Saldo (R$)', 'Pago em', 'Notificação', 'Origem da notificação', 'Prazo', 'Origem do prazo', 'Vencimento', 'Origem do vencimento', 'Linhas (regularizar até)', 'Dias para o vencimento', 'Pendências', 'Ordem de Cumprimento', 'Suspensão'];
   return [cab, ...cbItensDoRecorte(ui).map((x) => [
     opCasoTitulo(x.caso), x.clube, x.serie, x.processo, `${sxIdLongo(x.decisao.row)} · ${x.decisao.data || ''}`, SX_TIPOS[x.tipo].rotulo, x.modalidade === 'condicional' ? 'Condicional' : 'Direta',
     x.fase === 'recolhimento' ? 'Recolhimento' : 'Regularização', CB_STATUS[x.status], cbTextoSituacao(x), n(x.valor), n(x.tipo === 'multa' ? x.pago : ''), n(x.tipo === 'multa' ? x.saldo : ''), cbBr(x.pagoEm),
-    cbBr(x.inicio.data), x.inicio.origem, cbTextoPrazo(x.prazo), x.prazo ? x.prazo.origem : '', cbBr(x.vencimento.data), x.vencimento.origem, x.dias === null ? '' : { n: x.dias, inteiro: true },
+    cbBr(x.inicio.data), x.inicio.origem, cbTextoPrazo(x.prazo), x.prazo ? x.prazo.origem : '', cbBr(x.vencimento.data), x.vencimento.origem, cbTextoLinhas(x).join('; '), x.dias === null ? '' : { n: x.dias, inteiro: true },
     x.pendencias.join('; '), x.ordem ? cbRotuloEtapa(x.ordem) : '', x.suspensao ? `${x.suspensao.motivo} (${cbRotuloEtapa(x.suspensao.row)})` : '',
   ])];
 }

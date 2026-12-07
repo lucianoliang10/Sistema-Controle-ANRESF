@@ -93,3 +93,68 @@ test('listar devolve sancaoDetalhe; sem a coluna, mantém turma e responsável',
   assert.equal(r.dados[0].sancaoDetalhe, null);
   assert.equal(r.dados[0].responsavel, 'Ana');
 });
+
+// ---- "Regularizar até" (sancao_prazos) e categorias das Certificações ----
+
+function simularColunasCobranca({ temColunas }) {
+  const chamadas = [];
+  global.fetch = async (url, opcoes = {}) => {
+    const corpo = opcoes.body ? JSON.parse(opcoes.body) : null;
+    chamadas.push({ url: String(url), method: opcoes.method, corpo });
+    const responder = (status, dados) => ({ ok: status < 400, status, json: async () => dados });
+    const u = String(url);
+    if (u.includes('/auth/v1/user')) return responder(200, { id: 'u1' });
+    if (u.includes('/rest/v1/v_data_fluxograma')) return responder(200, [{ etapa_banco_id: 10, caso_banco_id: 1, etapa: 'Acórdão - PSO', prazoFinal: '15/10/2026' }]);
+    if (u.includes('/rest/v1/etapas?select=')) {
+      if (!temColunas && /sancao_prazos|certificacao_categorias/.test(u)) return responder(400, { code: '42703', message: 'column etapas.sancao_prazos does not exist' });
+      return responder(200, [{ id: 10, turma: null, responsavel: null, sancao_detalhe: { empregados: 'Transferban prospectivo' }, ...(temColunas ? { sancao_prazos: { empregados: '2026-11-13' }, certificacao_categorias: null } : {}) }]);
+    }
+    if (u.includes('/rest/v1/casos?')) return responder(200, []);
+    if (u.includes('/rest/v1/etapas')) {
+      const falta = !temColunas && corpo && ['sancao_prazos', 'certificacao_categorias'].find((k) => k in corpo);
+      if (falta) return responder(400, { code: 'PGRST204', message: `Could not find the '${falta}' column of 'etapas' in the schema cache` });
+      return responder(opcoes.method === 'POST' ? 201 : 200, [{ id: 10, ...corpo }]);
+    }
+    return responder(404, null);
+  };
+  return chamadas;
+}
+
+test('"Regularizar até": grava só as linhas preenchidas e devolve sancaoPrazos; o prazo da etapa não muda', async () => {
+  const chamadas = simularColunasCobranca({ temColunas: true });
+  const r = await chamar('POST', { acao: 'editar', id: 10, sancao_prazos: { empregados: '2026-11-13', clubes_nacionais: '', livre: [{ indice: 1, ate: '2026-11-20' }, { indice: 0, ate: null }] } });
+  assert.equal(r.status, 200);
+  const patch = chamadas.find((c) => c.method === 'PATCH');
+  assert.deepEqual(patch.corpo, { sancao_prazos: { empregados: '2026-11-13', livre: [{ indice: 1, ate: '2026-11-20' }] } }, 'nem prazo nem sancao vão junto');
+  const lista = await chamar('GET');
+  assert.deepEqual(lista.dados[0].sancaoPrazos, { empregados: '2026-11-13' });
+  assert.equal(lista.dados[0].prazoFinal, '15/10/2026');
+  assert.equal(lista.dados[0].certificacaoCategorias, null);
+});
+
+test('"Regularizar até" e categorias inválidos são recusados', async () => {
+  simularColunasCobranca({ temColunas: true });
+  assert.equal((await chamar('POST', { acao: 'editar', id: 10, sancao_prazos: { empregados: '13/11/2026' } })).status, 400);
+  assert.equal((await chamar('POST', { acao: 'editar', id: 10, sancao_prazos: ['2026-11-13'] })).status, 400);
+  assert.equal((await chamar('POST', { acao: 'editar', id: 10, certificacao_categorias: ['Empregados'] })).status, 400);
+});
+
+test('categorias da Certificação: lista de chaves; "todas" vale sozinha', async () => {
+  const chamadas = simularColunasCobranca({ temColunas: true });
+  await chamar('POST', { acao: 'editar', id: 10, certificacao_categorias: ['empregados', 'livre:0', 'empregados'] });
+  await chamar('POST', { acao: 'editar', id: 10, certificacao_categorias: ['empregados', 'todas'] });
+  await chamar('POST', { acao: 'editar', id: 10, certificacao_categorias: [] });
+  assert.deepEqual(chamadas.filter((c) => c.method === 'PATCH').map((c) => c.corpo.certificacao_categorias), [['empregados', 'livre:0'], ['todas'], null]);
+});
+
+test('sem as colunas novas: a etapa é salva, avisa pelo cabeçalho e a lista continua vindo', async () => {
+  const chamadas = simularColunasCobranca({ temColunas: false });
+  const r = await chamar('POST', { acao: 'editar', id: 10, sancao: 'Transferban prospectivo', sancao_prazos: { empregados: '2026-11-13' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers['X-Sancao-Prazos'], 'ignorado');
+  assert.deepEqual(chamadas.filter((c) => c.method === 'PATCH').pop().corpo, { sancao: 'Transferban prospectivo' });
+  const criada = await chamar('POST', { acao: 'criar', caso_id: 1, nome_etapa: 'Certificação de Cumprimento', ordem: 3, status_etapa: 'Finalizado' });
+  assert.equal(criada.status, 201, 'sem categorias marcadas, a coluna nem vai');
+  const lista = await chamar('GET');
+  assert.deepEqual([lista.dados[0].sancaoPrazos, lista.dados[0].sancaoDetalhe], [null, { empregados: 'Transferban prospectivo' }]);
+});
