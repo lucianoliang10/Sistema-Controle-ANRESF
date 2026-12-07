@@ -211,3 +211,61 @@
 #sancoes .cb-linhas li.cumprida{background:#F3FAF3;border-color:#BFE3BF}
 #sancoes .cb-linhas li.cumprida span{text-decoration:line-through;color:var(--dim)}
 #sancoes .cb-linhas li.usada{border-color:#257de0;box-shadow:inset 3px 0 0 #257de0}
+
+/* Página nova: sanções lançadas em "Sanções do caso" (js/panels/sancoes.js) */
+#sancoes .sp-cartoes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+#sancoes .sp-cartao{display:grid;gap:3px;align-content:start;text-align:left;padding:14px 16px;border:1px solid var(--border);border-top:4px solid var(--sp-cor,#A9A297);border-radius:16px;background:#fff;font:inherit;color:var(--text);cursor:pointer}
+#sancoes .sp-cartao strong{font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums}
+#sancoes .sp-cartao span{font-size:13px;font-weight:800}
+#sancoes .sp-cartao small{font-size:11.5px;color:var(--dim);line-height:1.4}
+#sancoes .sp-cartao:hover{border-color:var(--border2);border-top-color:var(--sp-cor,#A9A297)}
+#sancoes .sp-cartao.ativo{background:var(--sp-fundo,#F5F3EE);box-shadow:inset 0 0 0 2px var(--sp-cor,#A9A297)}
+#sancoes .sp-cartao:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#sancoes .vigor{--sp-cor:#B01A1A;--sp-fundo:#FDEAEA}
+#sancoes .prazo{--sp-cor:#C28A10;--sp-fundo:#FBF5E0}
+#sancoes .regular{--sp-cor:#267028;--sp-fundo:#EAF7EA}
+#sancoes .recurso{--sp-cor:#7A7268;--sp-fundo:#F3F1EC}
+#sancoes .exec{--sp-cor:#5A3C9A;--sp-fundo:#F0EAFB}
+#sancoes .sp-aviso{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 14px;border:1px solid var(--orange-bd,#EEBB99);border-radius:14px;background:var(--orange-bg,#FEF0E8);font-size:13px;font-weight:700;color:var(--text)}
+#sancoes .sp-aviso small{font-weight:500;color:var(--dim);font-size:12px}
+#sancoes .sp-aviso-btn{height:30px;padding:0 12px;border:1px solid var(--border2);border-radius:999px;background:#fff;font:inherit;font-size:12.5px;font-weight:700;color:var(--text);cursor:pointer}
+#sancoes .sp-aviso-btn.vencido{border-color:#E8AAAA;color:#B01A1A}
+#sancoes .sp-aviso-btn.breve{border-color:#DDD090;color:#7A5E0A}
+#sancoes .sp-aviso-btn.ativo{background:var(--text);border-color:var(--text);color:#fff}
+#sancoes .sp-busca{height:30px;min-width:240px;flex:1;max-width:360px;border:1px solid var(--border2);border-radius:999px;padding:0 12px;font:inherit;font-size:12.5px;background:#fff;color:var(--text)}
+#sancoes .sp-tbl{width:100%;border-collapse:collapse;font-size:13px}
+#sancoes .sp-tbl thead th{text-align:left;white-space:nowrap}
+#sancoes .sp-tbl td{vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--border)}
+#sancoes .sp-tbl tbody tr:last-child td{border-bottom:0}
+#sancoes .sp-caso th{padding:0;border:0;background:none;text-transform:none;letter-spacing:0;font:inherit}
+#sancoes .sp-caso th>div{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px;padding:9px 12px;border:1px solid var(--border);border-radius:12px;background:#F5F3EE;color:var(--text);font-size:14px}
+#sancoes .sp-tbl tbody:first-of-type .sp-caso th>div{margin-top:0}
+#sancoes .sp-caso b{margin-right:6px}
+#sancoes .sp-caso small{margin-left:10px;font-size:12px;font-weight:600;color:var(--dim)}
+#sancoes .sp-editar{padding:6px 12px;font-size:12px;border-color:#E8AAAA;color:#B01A1A;font-weight:800}
+#sancoes .sp-editar:hover{background:#B01A1A;border-color:#B01A1A;color:#fff}
+#sancoes .sp-decisao b{display:block;font-size:13px}
+#sancoes .sp-decisao span{font-size:11.5px;color:var(--dim)}
+#sancoes .sp-sancao b{font-size:13.5px}
+#sancoes .sp-sancao small{margin-left:8px;font-size:11px;font-weight:800;color:#7A5E0A;background:#FBF5E0;border:1px solid #DDD090;border-radius:999px;padding:1px 7px}
+#sancoes .sp-pagamento{margin-left:8px;border:1px solid var(--blue-bd,#99BBED);background:var(--blue-bg,#EAF1FB);color:var(--blue,#1A4E8A);border-radius:999px;padding:1px 9px;font:inherit;font-size:11.5px;font-weight:800;cursor:pointer}
+#sancoes .sp-pagamento.pago{border-color:#99D099;background:#EAF7EA;color:#267028}
+#sancoes .sp-pagamento:hover{filter:brightness(.96)}
+#sancoes .sp-vazio{color:var(--xdim,#B0AA9F)}
+#sancoes .sp-col-ate{white-space:nowrap}
+#sancoes .sp-ate{font-weight:700;font-variant-numeric:tabular-nums}
+#sancoes .sp-ate.vencido{color:#B01A1A}
+#sancoes .sp-quando{display:block;font-size:11.5px;font-weight:800}
+#sancoes .sp-quando.vencido{color:#B01A1A}
+#sancoes .sp-quando.breve{color:#7A5E0A}
+#sancoes .sp-tbl tr.sp-vencido td{background:#FFF7F6}
+#sancoes .sp-col-status{white-space:nowrap}
+#sancoes .sp-status{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;border-radius:999px;padding:3px 10px;background:var(--sp-fundo);color:var(--text);border:1px solid var(--sp-cor)}
+#sancoes .sp-status::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--sp-cor)}
+#sancoes .sp-mao{margin-left:6px;font-size:11px;font-weight:700;color:var(--dim)}
+#sancoes .sp-tbl-sem td{vertical-align:middle}
+#sancoes .sp-acao{text-align:right}
+@media (max-width:1100px){#sancoes .sp-cartoes{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:640px){#sancoes .sp-cartoes{grid-template-columns:repeat(2,minmax(0,1fr))}#sancoes .sp-busca{min-width:0;max-width:none}}
+@media print{#sancoes .sp-editar,#sancoes .sp-pagamento,#sancoes .sp-filtros{display:none !important}}
+#sancoes .sx-print{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}

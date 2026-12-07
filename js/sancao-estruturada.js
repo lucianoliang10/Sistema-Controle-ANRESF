@@ -997,6 +997,77 @@ function sxMontar(casos) {
   };
 }
 
+// ---------- sanções lançadas (página Casos › Sanções) ----------
+//
+// A página de Sanções mostra o que foi lançado em "Sanções do caso"
+// (Fluxograma): uma linha por sanção de cada linha da decisão que vale no
+// processo, com o "Regularizar até" e o status. O status é o dado à mão ou, em
+// "Automático", o calculado pelas etapas. Decisão antiga, só com o texto, entra
+// com uma linha sem categoria.
+
+// Status da página, na ordem em que aparecem. As chaves são as de
+// SX_STATUS_MANUAL (e de SANC_STATUS, em js/sancao-categorias.js).
+const SX_STATUS_PAGINA = {
+  em_vigor: 'Em vigor',
+  em_prazo: 'Aguardando regularização',
+  regularizada: 'Regularizada',
+  recurso: 'Retirada em recurso',
+  executada: 'Executada',
+};
+function sxStatusDaSituacao(situacao, motivo) {
+  if (situacao === 'aplicada') return 'em_vigor';
+  if (situacao === 'em_prazo') return 'em_prazo';
+  if (situacao === 'executada') return 'executada';
+  if (situacao === 'sem_efeito') return motivo === 'cumprimento' ? 'regularizada' : (motivo === 'recurso' ? 'recurso' : '');
+  return '';
+}
+
+// "Multa R$ 100.000", "Transfer ban", "Dedução de pontos (3)".
+function sxRotuloItem(it) {
+  const valor = it.tipo === 'multa' && (it.valorExecutado || it.valor) ? ` R$ ${Number(it.valorExecutado || it.valor).toLocaleString('pt-BR')}${it.diaria ? ' por dia' : ''}` : (it.tipo === 'deducao_pontos' && it.valor ? ` (${it.valor})` : '');
+  return `${SX_TIPOS[it.tipo].rotulo}${valor}`;
+}
+
+// Linhas da página. { linhas, semSancao }:
+//   * linhas: [{ caso, clube, serie, origem, processo, decisao (row da etapa
+//     em que a linha foi lançada), vigente (row da 1ª instância), categoria,
+//     chaveLinha, tipo, modalidade, rotulo, valor, ate, dias, status,
+//     aMao, statusAuto, item }];
+//   * semSancao: decisões de 1ª instância finalizadas sem sanção nem desfecho
+//     lançados.
+function sxSancoesLancadas(montado, hojeIso) {
+  const linhas = [];
+  const dias = (ate) => {
+    const a = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ate || ''); const h = /^(\d{4})-(\d{2})-(\d{2})$/.exec(hojeIso || '');
+    return a && h ? Math.round((Date.UTC(+a[1], +a[2] - 1, +a[3]) - Date.UTC(+h[1], +h[2] - 1, +h[3])) / 86400000) : null;
+  };
+  (montado.processos || []).forEach((p) => {
+    const d = p.vigente;
+    if (!d || d.substituida) return;
+    d.itens.forEach((it) => {
+      if (!it.situacao || (it.situacao === 'sem_efeito' && it.motivo === 'substituida')) return;
+      const partes = (it.linhas && it.linhas.length) ? it.linhas : [null];
+      partes.forEach((l) => {
+        const status = sxStatusDaSituacao(l && l.situacao ? l.situacao : it.situacao, l && l.situacao ? l.motivo : it.motivo);
+        if (!status) return;
+        const aMao = !!(l && l.definidaAMao);
+        const ate = l ? l.ate || '' : '';
+        linhas.push({
+          caso: p.caso, clube: p.clube, serie: p.serie, origem: p.origem, processo: p.rotulo,
+          decisao: (l && l.decisao) || it.porRecurso || d.row, vigente: d.row,
+          categoria: l ? l.rotulo : '', chaveLinha: l ? l.chave : '',
+          tipo: it.tipo, modalidade: it.modalidade, rotulo: sxRotuloItem(it), valor: it.tipo === 'multa' ? (it.valorExecutado || it.valor || null) : null,
+          ate, dias: status === 'em_prazo' ? dias(ate) : null, status, aMao,
+          statusAuto: aMao ? sxStatusDaSituacao(l.situacaoAuto, l.situacaoAuto === 'sem_efeito' ? (it.motivoAuto || 'cumprimento') : '') : '',
+          item: it,
+        });
+      });
+    });
+  });
+  const semSancao = (montado.decisoes || []).filter((d) => d.papel === 'primeira' && d.finalizada && !d.prevista && !d.substituida && !d.itens.length && !d.desfecho);
+  return { linhas, semSancao };
+}
+
 // ---------- gravação ----------
 
 // Lista para a gravação: uma entrada por etapa de decisão ou de ordem que tem
@@ -1017,6 +1088,6 @@ function sxParaGravar(montado) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     SX_TIPOS, SX_ORDEM_TIPOS, SX_MODALIDADES, SX_SITUACOES, SX_ORDEM_SITUACOES, SX_SITUACOES_COM_SANCAO, SX_DESFECHOS, SX_RELATORES, SX_RELATORIA, SX_ORGAOS, SX_PAPEIS, SX_MOTIVOS_SEM_EFEITO,
-    sxChave, sxChaveFixa, sxLerTexto, SX_STATUS_MANUAL, sxStatusDasLinhas, sxLinhasDaEtapa, sxPrazosDasLinhas, sxCategoriasCertificacao, sxRegularizarAte, sxItemTexto, sxValor, sxPrazo, sxItemValido, sxItemParaGravar, sxRelatorConhecido, sxNomeRelator, sxTurmaDoRelator, sxTurmaNormal,
+    sxChave, sxChaveFixa, sxLerTexto, SX_STATUS_PAGINA, sxStatusDaSituacao, sxSancoesLancadas, SX_STATUS_MANUAL, sxStatusDasLinhas, sxLinhasDaEtapa, sxPrazosDasLinhas, sxCategoriasCertificacao, sxRegularizarAte, sxItemTexto, sxValor, sxPrazo, sxItemValido, sxItemParaGravar, sxRelatorConhecido, sxNomeRelator, sxTurmaDoRelator, sxTurmaNormal,
   };
 }

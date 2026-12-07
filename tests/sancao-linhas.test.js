@@ -195,3 +195,30 @@ test('status à mão na cobrança: retirada em recurso sai da cobrança; regular
   const parte = montar(rows({ empregados: 'regularizada' })).itens.find((x) => x.tipo === 'transfer_ban');
   assert.equal(`${parte.status} ${parte.vencimento.linha.rotulo}`, 'em_prazo Clubes nacionais');
 });
+
+// ---- sanções lançadas: as linhas da página Casos › Sanções ----
+
+test('página de Sanções: uma linha por sanção de cada linha da decisão, com prazo e status', () => {
+  const rows = [e(1, 'Auto de Infração - PSO', '01/08/2026'), acordao({ sancaoPrazos: { empregados: '2026-11-13', clubes_nacionais: '2026-12-18' }, sancaoStatus: { empregados: 'regularizada' } })];
+  const { linhas, semSancao } = c.sxSancoesLancadas(montar(rows).m, HOJE);
+  assert.deepEqual(j(linhas.map((l) => `${l.categoria}|${l.rotulo}|${l.ate || '-'}|${l.status}|${l.aMao ? 'mão' : 'auto'}|${l.dias ?? '-'}`)), [
+    'Geral|Advertência|-|em_vigor|auto|-',
+    'Empregados|Transfer ban|2026-11-13|regularizada|mão|-',
+    'Clubes nacionais|Transfer ban|2026-12-18|em_prazo|auto|14',
+    'Clubes nacionais|Multa R$ 100.000|2026-12-18|em_prazo|auto|14',
+  ]);
+  assert.equal(linhas[1].statusAuto, 'em_prazo', 'ao lado do status à mão, o que as etapas davam');
+  assert.equal(linhas[1].decisao, rows[1]);
+  assert.equal(semSancao.length, 0);
+});
+
+test('página de Sanções: decisão antiga (só o texto) entra sem categoria; retirada em recurso aparece; decisão sem sanção é listada', () => {
+  const rows = [
+    e(1, 'Auto de Infração - PSS', '01/08/2026'), e(2, 'Acórdão - PSS', '01/09/2026', { sancao: 'Advertência + Multa R$ 30.000,00 + Transferban prospectivo' }),
+    e(3, 'Pedido de Reconsideração', '01/10/2026', { sancao: 'Advertência + Multa R$ 30.000,00' }),
+    e(4, 'Auto de Infração - PSO', '10/10/2026'), e(5, 'Acórdão - PSO', '20/11/2026', { sancao: '' }),
+  ];
+  const { linhas, semSancao } = c.sxSancoesLancadas(montar(rows).m, HOJE);
+  assert.deepEqual(j(linhas.map((l) => `${l.categoria || '-'}|${l.rotulo}|${l.status}`)), ['-|Advertência|em_vigor', '-|Multa R$ 30.000|em_vigor', '-|Transfer ban|recurso']);
+  assert.deepEqual(j(semSancao.map((d) => d.row.etapa)), ['Acórdão - PSO']);
+});

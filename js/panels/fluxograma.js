@@ -236,12 +236,12 @@ function renderHero(rows) {
         </div>
         <div class="hero-actions-row">
           <button type="button" class="btn ghost" id="flux-resumo-caso" data-resumo-abrir="${esc(typeof opCaso === 'function' ? opCaso(primeira) : numero)}" ${registroCasoSelecionado(rows) && typeof abrirResumoCaso === 'function' ? '' : 'disabled'} title="Resumo do caso para os Diretores, com PDF">Resumo do caso</button>
-          <button type="button" class="btn ghost" id="flux-sancoes-caso" ${registroCasoSelecionado(rows) && typeof abrirModalSancoesCaso === 'function' ? '' : 'disabled'} title="Lançar a sanção do caso na decisão, com o prazo para regularizar e o status de cada sanção">Sanções do caso</button>
           <button type="button" class="btn ghost" id="flux-edit-case" ${registroCasoSelecionado(rows) ? '' : 'disabled'}>Editar caso</button>
           <button type="button" class="btn ghost" id="flux-duplicate-case" ${registroCasoSelecionado(rows) ? '' : 'disabled'}>Duplicar caso</button>
           <button type="button" class="btn ghost danger" id="flux-delete-case" ${registroCasoSelecionado(rows) ? '' : 'disabled'}>Excluir caso</button>
         </div>
         <div class="hero-actions-row">
+          <button type="button" class="btn sancoes-caso" id="flux-sancoes-caso" ${registroCasoSelecionado(rows) && typeof abrirModalSancoesCaso === 'function' ? '' : 'disabled'} title="Lançar a sanção do caso na decisão, com o prazo para regularizar e o status de cada sanção"><span aria-hidden="true">⚖</span> Sanções do caso</button>
           <button type="button" class="btn ghost" id="flux-copy">Copiar resumo</button>
           <button type="button" class="btn ghost" id="flux-clear">Limpar filtros</button>
         </div>
