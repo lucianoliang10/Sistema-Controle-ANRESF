@@ -1,13 +1,11 @@
-// Casos › Sanções: cobrança e prazos dentro da própria página.
+// Casos › Sanções: cobrança das multas dentro da própria página.
 //
 // O cálculo está em js/sancao-cobranca.js. Aqui ficam:
 //   * a carga do que foi digitado à mão (/api/cobranca);
-//   * o indicador "Multas" e a faixa "Cobrança e prazos" (vencidos, próximos
-//     15 dias, pagos ou cumpridos nos últimos 30 dias);
-//   * o texto de situação nas etiquetas das sanções e o filtro "Situação da
-//     cobrança";
-//   * o painel lateral do item: linha do tempo, pagamentos e correções;
-//   * o resumo para a Diretoria e a aba "Cobrança" do Excel.
+//   * o painel lateral do item (aberto pelo botão "pagamento" da linha da
+//     multa): linha do tempo, pagamentos e correções;
+//   * os prazos de cobrança que aparecem no Início e em Processos;
+//   * o resumo para a Diretoria e a aba de cobrança do Excel.
 // js/panels/sancoes.js chama estas funções.
 
 const cbUI = { registros: [], carregado: false, promessa: null, semTabela: false, erro: '', versao: 0, cache: null, aberto: '', enviando: false, aviso: null, copiado: '' };
@@ -47,76 +45,12 @@ function cbDadosPagina() {
   return dados;
 }
 
-function cbItemDe(d, it) { return d && d.row ? cbDadosPagina().porChave.get(`${d.row.etapa_banco_id}:${it.tipo}`) || null : null; }
-function cbItensDaDecisao(d) { return d && d.row ? cbDadosPagina().itens.filter((x) => x.etapaId === d.row.etapa_banco_id) : []; }
-
 // Itens no recorte da página: série, clube, tipo e situação da cobrança.
 function cbItensDoRecorte(ui = sxUI) {
   return cbDadosPagina().itens.filter((x) => sxTem(ui.series, x.serie || '—') && sxTem(ui.clubes, x.clube) && sxTem(ui.tipos, x.tipo) && sxTem(ui.cobranca || [], x.status));
 }
 
-// Filtro "Situação da cobrança" sobre uma decisão (a de 1ª instância ou a
-// que ela altera).
-function cbDecisaoPassa(d, ui = sxUI) {
-  if (!ui.cobranca || !ui.cobranca.length) return true;
-  const alvo = d.papel === 'primeira' ? d : d.alvo;
-  return cbItensDaDecisao(alvo).some((x) => ui.cobranca.includes(x.status) && sxTem(ui.tipos, x.tipo));
-}
-function cbProcessoPassa(p, ui = sxUI) {
-  if (!ui.cobranca || !ui.cobranca.length) return true;
-  return p.vigente ? cbDecisaoPassa(p.vigente, ui) : false;
-}
-
-// ---------- peças da página ----------
-
 function cbReais(v) { return typeof sxReaisCurto === 'function' ? sxReaisCurto(v) : `R$ ${Math.round(v || 0).toLocaleString('pt-BR')}`; }
-
-// Sufixo da etiqueta e o botão que abre o painel do item.
-function cbEtiquetaAttrs(x) {
-  return x ? ` data-sx-cb="${esc(x.chave)}" role="button" tabindex="0"` : '';
-}
-function cbEtiquetaTexto(x) { return x ? ` · ${cbTextoSituacao(x)}` : ''; }
-function cbEtiquetaClasse(x) { return x ? ` cb-tag ${CB_CLASSES[x.status] || ''}` : ''; }
-
-function cbKpiHtml(ui = sxUI) {
-  const r = cbResumoMultas(cbItensDoRecorte({ ...ui, cobranca: [] }).filter((x) => x.tipo === 'multa'));
-  const ativo = sxUI.kpi === 'cb-multas';
-  return `<button type="button" class="op-kpi op-kpi-btn blue${ativo ? ' ativo' : ''}" data-sx-kpi="cb-multas" aria-pressed="${ativo}" title="Mostrar as multas em aberto">
-      <strong>${esc(cbReais(r.emAberto))}</strong><span>Multas em aberto</span>
-      <small>exigíveis ${esc(cbReais(r.exigiveis))} · pagas ${esc(cbReais(r.pagas))}<br>das quais vencidas: <b>${esc(cbReais(r.vencidas))}</b>${r.suspensas ? ` · suspensas ${esc(cbReais(r.suspensas))}` : ''}</small></button>`;
-}
-
-function cbLinhaFaixa(x) {
-  const valor = x.tipo === 'multa' ? (x.saldo || x.valor) : null;
-  return `<li class="${CB_CLASSES[x.status] || ''}">
-      <button type="button" class="cb-faixa-item" data-sx-cb="${esc(x.chave)}">
-        <span class="cb-faixa-clube">${esc(x.clube)} <small>${esc(opCasoTitulo(x.caso))}</small></span>
-        <span class="cb-faixa-sancao">${esc(SX_TIPOS[x.tipo].rotulo)}${valor ? ` ${esc(cbReais(valor))}` : ''}${x.pendencias.length ? ` <small class="cb-pend" title="${esc(x.pendencias.join(' · '))}">${esc(x.pendencias[0])}</small>` : ''}</span>
-        <span class="cb-faixa-quando">${esc(cbTextoSituacao(x))}${x.vencimento.outras && x.vencimento.outras.length ? ` <small title="${esc(x.vencimento.outras.map((o) => `${o.rotulo}: regularizar até ${cbBr(o.ate)}`).join(' · '))}">+${x.vencimento.outras.length} ${x.vencimento.outras.length === 1 ? 'linha' : 'linhas'}</small>` : ''}${x.vencimento.linha ? `<small class="cb-faixa-linha">${esc(x.vencimento.linha.rotulo)}</small>` : ''}</span>
-      </button>
-      <button type="button" class="sx-vinculo cb-ir" data-sx-ir="${esc(x.etapaId)}">ver decisão</button></li>`;
-}
-
-function cbFaixaHtml(ui = sxUI) {
-  if (cbUI.erro) return `<section class="op-card cb-faixa"><div class="op-card-body"><div class="op-empty">${esc(cbUI.erro)}</div></div></section>`;
-  const itens = cbItensDoRecorte(ui);
-  const { vencidos, proximos, encerrados } = cbListas(itens);
-  const lista = (titulo, sub, l, vazio, cls) => `<div class="cb-col ${cls}"><h4>${esc(titulo)} <span class="op-muted">${l.length}</span></h4><p class="op-muted">${esc(sub)}</p>${l.length ? `<ul>${l.slice(0, 12).map(cbLinhaFaixa).join('')}</ul>${l.length > 12 ? `<p class="op-muted">e mais ${l.length - 12}. Use o filtro "Situação da cobrança" para ver todos.</p>` : ''}` : `<p class="cb-vazio">${esc(vazio)}</p>`}</div>`;
-  const sql = cbUI.semTabela ? '<p class="cb-aviso">Para registrar pagamentos e correções, falta criar a tabela <code>sancoes_cobranca</code> no Supabase. Os prazos e situações abaixo já são calculados das etapas.</p>' : '';
-  return `<section class="op-card cb-faixa" aria-label="Cobrança e prazos"><div class="op-card-head"><div><h3>Cobrança e prazos</h3><p class="op-muted">Multas e medidas que dependem do clube. Clique numa linha para ver a linha do tempo e registrar pagamento ou corrigir o vencimento.</p></div></div>
-    <div class="op-card-body">${sql}<div class="cb-cols">
-      ${lista('Vencidos sem comprovação', 'Prazo passou e não há pagamento nem certificação.', vencidos, 'Nada vencido.', 'vencidos')}
-      ${lista('Vencem nos próximos 15 dias', 'Do mais próximo para o mais distante.', proximos, 'Nenhum vencimento nos próximos 15 dias.', 'proximos')}
-      ${lista('Pagos ou cumpridos nos últimos 30 dias', 'Pagamento registrado ou Certificação de Cumprimento.', encerrados, 'Nada nos últimos 30 dias.', 'encerrados')}
-    </div></div></section>`;
-}
-
-// ---------- painel lateral ----------
-
-function cbDataHora(iso) {
-  const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? `${d.toLocaleDateString('pt-BR')} às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '';
-}
 
 function cbPainelHtml() {
   if (!cbUI.aberto) return '';

@@ -331,3 +331,8 @@
 #fluxograma .sc-modal .sanc-cab:not([hidden]),#fluxograma .sc-modal .form-grid .sanc-linhas.com-prazo .sanc-linha{grid-template-columns:minmax(130px,200px) minmax(0,1fr) 150px 240px}
 #fluxograma .sc-modal .form-grid .sanc-linhas.com-prazo .sanc-linha-livre{grid-template-columns:minmax(130px,200px) minmax(0,1fr) 150px 240px auto}
 @media (max-width:900px){#fluxograma .sc-modal .sanc-cab:not([hidden]){display:none}#fluxograma .sc-modal .form-grid .sanc-linhas.com-prazo .sanc-linha{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#fluxograma .sc-modal .form-grid .sanc-linhas.com-prazo .sanc-linha-livre{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}}
+/* Botão "Sanções do caso": terceira linha, com destaque */
+#fluxograma .btn.sancoes-caso{background:var(--red);border-color:var(--red);color:#fff;padding:10px 16px;font-size:12.5px;box-shadow:0 8px 18px rgba(156,43,34,.22)}
+#fluxograma .btn.sancoes-caso span{margin-right:4px}
+#fluxograma .btn.sancoes-caso:hover:not(:disabled){filter:brightness(1.08)}
+#fluxograma .btn.sancoes-caso:disabled{opacity:.5;cursor:default;box-shadow:none}
