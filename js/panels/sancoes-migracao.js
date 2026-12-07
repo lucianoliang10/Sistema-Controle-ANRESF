@@ -1,4 +1,4 @@
-// Administração › Sanções padrão › "Sanções estruturadas": o teste e a
+// Administração › Listas suspensas › Sanções › "Sanções estruturadas": o teste e a
 // gravação da leitura estruturada das sanções (js/sancao-estruturada.js).
 //
 // Antes de gravar qualquer coisa, a seção mostra (modo de teste):

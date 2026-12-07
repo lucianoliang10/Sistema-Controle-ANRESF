@@ -236,6 +236,7 @@ function renderHero(rows) {
         </div>
         <div class="hero-actions-row">
           <button type="button" class="btn ghost" id="flux-resumo-caso" data-resumo-abrir="${esc(typeof opCaso === 'function' ? opCaso(primeira) : numero)}" ${registroCasoSelecionado(rows) && typeof abrirResumoCaso === 'function' ? '' : 'disabled'} title="Resumo do caso para os Diretores, com PDF">Resumo do caso</button>
+          <button type="button" class="btn ghost" id="flux-sancoes-caso" ${registroCasoSelecionado(rows) && typeof abrirModalSancoesCaso === 'function' ? '' : 'disabled'} title="Lançar a sanção do caso na decisão, com o prazo para regularizar e o status de cada sanção">Sanções do caso</button>
           <button type="button" class="btn ghost" id="flux-edit-case" ${registroCasoSelecionado(rows) ? '' : 'disabled'}>Editar caso</button>
           <button type="button" class="btn ghost" id="flux-duplicate-case" ${registroCasoSelecionado(rows) ? '' : 'disabled'}>Duplicar caso</button>
           <button type="button" class="btn ghost danger" id="flux-delete-case" ${registroCasoSelecionado(rows) ? '' : 'disabled'}>Excluir caso</button>
@@ -912,13 +913,22 @@ function renderModaisFluxograma() {
       </div>
     </div>
 
+    ${typeof sancoesCasoModalHtml === 'function' ? sancoesCasoModalHtml() : ''}
+
     ${renderDatalistOrigens('lista-origens-casos')}
     ${renderDatalistClubes('lista-clubes-casos')}
   `;
 }
 
 
+// Lista suspensa "Origem": a salva em Administração › Listas suspensas, na
+// ordem salva; sem ela, a base automática (as padrão e as já usadas).
 function origensDisponiveisFluxograma() {
+  const base = origensBaseFluxograma();
+  return typeof listaItens === 'function' ? listaItens('origens', base) : base;
+}
+
+function origensBaseFluxograma() {
   const origens = ['Denúncia', 'Solvência', 'Monitoramento', 'DF', 'Evento de Insolvência', 'Omissão'];
   (Array.isArray(dadosFluxograma) ? dadosFluxograma : []).forEach((row) => {
     if (row.origem) origens.push(row.origem);
@@ -1351,6 +1361,9 @@ function avisoSancaoDetalheIgnorado(resposta, sancao) {
   if (resposta?.headers?.get?.('X-Sancao-Prazos') === 'ignorado') {
     avisos.push('Etapa salva, mas o "Regularizar até" não foi gravado: falta criar a coluna sancao_prazos na tabela etapas do Supabase.');
   }
+  if (resposta?.headers?.get?.('X-Sancao-Status') === 'ignorado') {
+    avisos.push('Etapa salva, mas o status da sanção não foi gravado: falta criar a coluna sancao_status na tabela etapas do Supabase.');
+  }
   if (resposta?.headers?.get?.('X-Certificacao-Categorias') === 'ignorado') {
     avisos.push('Etapa salva, mas as categorias da certificação não foram gravadas: falta criar a coluna certificacao_categorias na tabela etapas do Supabase.');
   }
@@ -1530,6 +1543,7 @@ async function salvarNovaEtapa(event) {
         sancao_detalhe: sancao.detalhe,
         // "Regularizar até" por linha e categorias da Certificação.
         sancao_prazos: sancao.prazos,
+        sancao_status: sancao.status,
         certificacao_categorias: certificacao.visivel ? certificacao.categorias : null,
         arrecadacao: typeof lerBlocoArrecadacao === 'function' ? lerBlocoArrecadacao(form) : null,
         turma: etapaEhAcordao(nomeEtapa) ? form.turma.value.trim() || null : null,
@@ -1986,7 +2000,7 @@ async function salvarEdicaoEtapa(event) {
       payload.sancao_detalhe = sancao.detalhe;
       // Só manda o "Regularizar até" quando ele aparece (etapas que aplicam
       // sanção): no Auto de Infração não mexe no que estiver gravado.
-      if (form.querySelector('[data-sanc-linhas]')?.dataset.sancComPrazo === '1') payload.sancao_prazos = sancao.prazos;
+      if (form.querySelector('[data-sanc-linhas]')?.dataset.sancComPrazo === '1') { payload.sancao_prazos = sancao.prazos; payload.sancao_status = sancao.status; }
     }
     const certificacao = typeof lerBlocoCertificacao === 'function' ? lerBlocoCertificacao(form) : { visivel: false };
     if (certificacao.visivel) payload.certificacao_categorias = certificacao.categorias;
@@ -2118,6 +2132,7 @@ function conectarControlesFluxograma() {
   document.querySelectorAll('[data-close-modal="etapa"]').forEach((btn) => btn.addEventListener('click', fecharModalNovaEtapa));
   document.querySelectorAll('[data-close-modal="editar-caso"]').forEach((btn) => btn.addEventListener('click', fecharModalEditarCaso));
   document.querySelectorAll('[data-close-modal="editar-etapa"]').forEach((btn) => btn.addEventListener('click', fecharModalEditarEtapa));
+  if (typeof ligarModalSancoesCaso === 'function') ligarModalSancoesCaso();
   document.querySelectorAll('.edit-step').forEach((btn) => btn.addEventListener('click', () => abrirModalEditarEtapa(btn.dataset.etapaId)));
   document.querySelectorAll('.excluir-step').forEach((btn) => btn.addEventListener('click', () => excluirEtapa(btn.dataset.etapaId)));
 

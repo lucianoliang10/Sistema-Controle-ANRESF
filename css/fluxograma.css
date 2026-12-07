@@ -273,12 +273,12 @@
 #fluxograma .arr-aplicado-titulo{font-size:10px;font-weight:900;letter-spacing:.08em;text-transform:uppercase}
 /* "Regularizar até" por linha e categorias das Certificações */
 #fluxograma .sanc-cab{display:none}
-#fluxograma .sanc-cab:not([hidden]){display:grid;grid-template-columns:minmax(150px,230px) minmax(0,1fr) 150px;gap:12px;color:var(--dim);font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+#fluxograma .sanc-cab:not([hidden]){display:grid;grid-template-columns:minmax(130px,210px) minmax(0,1fr) 150px 200px;gap:12px;color:var(--dim);font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
 #fluxograma .sanc-ate-ajuda[hidden]{display:none}
 #fluxograma .sanc-ate[hidden]{display:none}
 #fluxograma .sanc-ate input:disabled{opacity:.45;cursor:not-allowed}
-#fluxograma .form-grid .sanc-linhas.com-prazo .sanc-linha{grid-template-columns:minmax(150px,230px) minmax(0,1fr) 150px}
-#fluxograma .form-grid .sanc-linhas.com-prazo .sanc-linha-livre{grid-template-columns:minmax(150px,230px) minmax(0,1fr) 150px auto}
+#fluxograma .form-grid .sanc-linhas.com-prazo .sanc-linha{grid-template-columns:minmax(130px,210px) minmax(0,1fr) 150px 200px}
+#fluxograma .form-grid .sanc-linhas.com-prazo .sanc-linha-livre{grid-template-columns:minmax(130px,210px) minmax(0,1fr) 150px 200px auto}
 #fluxograma .sanc-linha>.sanc-rotulo{display:block}
 #fluxograma .cert-bloco{border-color:var(--green-bd,#99D099);background:#FBFEFB}
 #fluxograma .cert-bloco legend{color:var(--green,#267028)}
@@ -292,3 +292,42 @@
 #fluxograma .cert-opcao:has(input:checked){border-color:var(--green,#267028);background:#EAF7EA}
 #fluxograma .cert-ref{display:block;margin-top:4px}
 @media (max-width:640px){#fluxograma .sanc-cab:not([hidden]){display:none}#fluxograma .form-grid .sanc-linhas.com-prazo .sanc-linha{grid-template-columns:1fr}#fluxograma .form-grid .sanc-linhas.com-prazo .sanc-linha-livre{grid-template-columns:minmax(0,1fr) auto}#fluxograma .sanc-linha-livre .sanc-ate{grid-column:1/-1}}
+/* Status de cada linha de sanção */
+#fluxograma .sanc-status[hidden]{display:none}
+#fluxograma .sanc-status select{width:100%;min-width:0}
+#fluxograma .sanc-status select:disabled{opacity:.45;cursor:not-allowed}
+#fluxograma .sanc-status select.manual{border-color:var(--gold);background:var(--gold-bg,#FBF5E0);font-weight:800}
+@media (max-width:900px){#fluxograma .sanc-cab:not([hidden]){display:none}#fluxograma .form-grid .sanc-linhas.com-prazo .sanc-linha{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#fluxograma .form-grid .sanc-linhas.com-prazo .sanc-linha>.sanc-rotulo,#fluxograma .form-grid .sanc-linhas.com-prazo .sanc-linha>.sanc-campo{grid-column:1/-1}#fluxograma .form-grid .sanc-linhas.com-prazo .sanc-linha-livre{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}}
+/* Janela "Sanções do caso" */
+#fluxograma .modal.wide.sc-modal{width:min(1080px,100%)}
+#fluxograma .sc-sub{margin:4px 0 0;color:var(--dim);font-size:13px;font-weight:700}
+#fluxograma .sc-secao{display:grid;gap:10px}
+#fluxograma .sc-secao[hidden]{display:none}
+#fluxograma .sc-secao h4{margin:0;font-size:14px;color:var(--text)}
+#fluxograma .sc-decisoes{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+#fluxograma .sc-decisao{display:grid;gap:3px;text-align:left;padding:10px 12px;border:1px solid var(--border2);border-radius:14px;background:#fff;font:inherit;color:var(--text);cursor:pointer}
+#fluxograma .sc-decisao:hover{border-color:var(--gold)}
+#fluxograma .sc-decisao.ativa{border-color:var(--text);box-shadow:inset 0 0 0 1px var(--text);background:var(--bg)}
+#fluxograma .sc-decisao b{font-size:14px}
+#fluxograma .sc-decisao span{font-size:12px;color:var(--dim);font-weight:600}
+#fluxograma .sc-decisao small{font-size:12px;color:var(--red);font-weight:700}
+#fluxograma .sc-decisao em{justify-self:start;font-style:normal;font-size:11px;font-weight:800;color:var(--green);background:var(--green-bg);border:1px solid var(--green-bd);border-radius:999px;padding:1px 8px}
+#fluxograma .sc-decisao:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#fluxograma .sc-vazio{grid-column:1/-1;display:grid;gap:8px;justify-items:start;padding:16px;border:1px dashed var(--border2);border-radius:14px;color:var(--dim);font-size:13px}
+#fluxograma .sc-vazio b{color:var(--text);font-size:14px}
+#fluxograma .sc-legenda{list-style:none;margin:0;padding:10px 12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:6px 16px;border-radius:12px;background:var(--bg);font-size:12px;color:var(--dim)}
+#fluxograma .sc-legenda[hidden]{display:none}
+#fluxograma .sc-legenda b{color:var(--text);margin-right:6px}
+#fluxograma .sc-arvore{border:1px solid var(--border);border-radius:12px;padding:10px 12px;font-size:12.5px;color:var(--dim)}
+#fluxograma .sc-arvore[hidden]{display:none}
+#fluxograma .sc-arvore summary{cursor:pointer;font-weight:800;color:var(--text)}
+#fluxograma .sc-arvore p{margin:6px 0 0;line-height:1.45}
+#fluxograma .sc-arvore .sc-nivel-0{color:var(--text);font-weight:800}
+#fluxograma .sc-arvore .sc-nivel-1{padding-left:14px}
+#fluxograma .sc-arvore .sc-nivel-2{padding-left:28px}
+#fluxograma .sc-arvore .alerta{color:var(--orange)}
+#fluxograma .sanc-status{display:grid;gap:3px;min-width:0}
+#fluxograma .sc-auto{font-size:11px;font-weight:700;color:var(--dim);text-transform:none;letter-spacing:0}
+#fluxograma .sc-modal .sanc-cab:not([hidden]),#fluxograma .sc-modal .form-grid .sanc-linhas.com-prazo .sanc-linha{grid-template-columns:minmax(130px,200px) minmax(0,1fr) 150px 240px}
+#fluxograma .sc-modal .form-grid .sanc-linhas.com-prazo .sanc-linha-livre{grid-template-columns:minmax(130px,200px) minmax(0,1fr) 150px 240px auto}
+@media (max-width:900px){#fluxograma .sc-modal .sanc-cab:not([hidden]){display:none}#fluxograma .sc-modal .form-grid .sanc-linhas.com-prazo .sanc-linha{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#fluxograma .sc-modal .form-grid .sanc-linhas.com-prazo .sanc-linha-livre{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}}

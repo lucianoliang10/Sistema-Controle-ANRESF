@@ -158,3 +158,26 @@ test('sem as colunas novas: a etapa é salva, avisa pelo cabeçalho e a lista co
   const lista = await chamar('GET');
   assert.deepEqual([lista.dados[0].sancaoPrazos, lista.dados[0].sancaoDetalhe], [null, { empregados: 'Transferban prospectivo' }]);
 });
+
+test('status da sanção (sancao_status): grava só os status conhecidos; sem a coluna, salva o resto e avisa', async () => {
+  let temColuna = true;
+  const chamadas = [];
+  global.fetch = async (url, opcoes = {}) => {
+    const corpo = opcoes.body ? JSON.parse(opcoes.body) : null;
+    chamadas.push({ url: String(url), method: opcoes.method, corpo });
+    const responder = (status, dados) => ({ ok: status < 400, status, json: async () => dados });
+    if (String(url).includes('/auth/v1/user')) return responder(200, { id: 'u1' });
+    if (!temColuna && corpo && 'sancao_status' in corpo) return responder(400, { code: 'PGRST204', message: "Could not find the 'sancao_status' column of 'etapas' in the schema cache" });
+    return responder(200, [{ id: 10, ...corpo }]);
+  };
+  const ok = await chamar('POST', { acao: 'editar', id: 10, sancao_status: { empregados: 'regularizada', geral: '', livre: [{ indice: 0, status: 'recurso' }, { indice: 1, status: null }] } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(chamadas.filter((c) => c.method === 'PATCH').pop().corpo, { sancao_status: { empregados: 'regularizada', livre: [{ indice: 0, status: 'recurso' }] } });
+  assert.equal((await chamar('POST', { acao: 'editar', id: 10, sancao_status: { empregados: 'cancelada' } })).status, 400);
+  await chamar('POST', { acao: 'editar', id: 10, sancao_status: { empregados: '' } });
+  assert.deepEqual(chamadas.filter((c) => c.method === 'PATCH').pop().corpo, { sancao_status: null }, 'tudo em Automático limpa a coluna');
+  temColuna = false;
+  const sem = await chamar('POST', { acao: 'editar', id: 10, sancao: 'Transferban prospectivo', sancao_status: { empregados: 'regularizada' } });
+  assert.equal(sem.status, 200);
+  assert.equal(sem.headers['X-Sancao-Status'], 'ignorado');
+});

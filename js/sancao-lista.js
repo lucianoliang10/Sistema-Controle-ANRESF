@@ -1,7 +1,7 @@
 // Lista padrão de sanções.
 //
 // É a lista suspensa dos campos de sanção do formulário de etapa. Quem define
-// é a equipe, no painel Administração › Sanções padrão; fica guardada no
+// é a equipe, no painel Administração › Listas suspensas; fica guardada no
 // servidor (/api/listas).
 //
 // Enquanto ninguém salvar uma lista, vale a BASE AUTOMÁTICA: tudo o que já foi
@@ -13,7 +13,51 @@
 //
 // Usa as regras de js/sancao-categorias.js (carregado antes).
 
-const sancListaEstado = { carregada: false, carregando: null, salva: null, semTabela: false, erro: '' };
+// `outras`: as demais listas suspensas editáveis (Administração › Listas
+// suspensas), que vêm na mesma resposta de /api/listas: nomes de etapa e
+// origens do caso. null = ninguém salvou; vale a base automática.
+const sancListaEstado = { carregada: false, carregando: null, salva: null, semTabela: false, erro: '', outras: { etapas: null, origens: null } };
+const LISTAS_EDITAVEIS = ['sancoes', 'etapas', 'origens'];
+
+// Lista salva de um dos ids de LISTAS_EDITAVEIS: { itens, atualizado_em,
+// atualizado_por } ou null.
+function listaSalva(id) {
+  return id === 'sancoes' ? sancListaEstado.salva : (sancListaEstado.outras[id] || null);
+}
+
+// Itens de uma lista suspensa: os salvos, na ordem salva; sem lista salva, a
+// base automática dada (sem repetição).
+function listaItens(id, base) {
+  const salva = listaSalva(id);
+  return salva && salva.itens.length ? salva.itens.slice() : sancListaLimpar(base || []);
+}
+
+// Uso de uma lista de textos exatos (nomes de etapa, origens): quem usa cada
+// item e o que está em uso fora da lista. `registros`: [{ row, texto }].
+// Mesmo formato de sancListaUso.
+function listaUsoExato(registros, itens) {
+  const lista = sancListaLimpar(itens);
+  const chaves = lista.map(sancListaChave);
+  const etapasPorItem = lista.map(() => []);
+  const fora = new Map();
+  (registros || []).forEach((reg) => {
+    const chave = sancListaChave(reg.texto);
+    if (!chave) return;
+    const i = chaves.indexOf(chave);
+    if (i >= 0) { etapasPorItem[i].push(reg); return; }
+    if (!fora.has(chave)) fora.set(chave, { texto: String(reg.texto).trim(), n: 0, casos: new Set(), etapas: [] });
+    const f = fora.get(chave);
+    f.n += 1; f.etapas.push(reg);
+    f.casos.add(String(reg.row.casoRaiz || reg.row.numero_caso || reg.row.caso_banco_id || ''));
+  });
+  return {
+    porItem: etapasPorItem.map((e) => e.length),
+    etapasPorItem,
+    fora: Array.from(fora.values())
+      .map((f) => ({ texto: f.texto, n: f.n, etapas: f.etapas, casos: Array.from(f.casos).filter(Boolean).sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true })) }))
+      .sort((a, b) => (b.n - a.n) || a.texto.localeCompare(b.texto, 'pt-BR', { sensitivity: 'base' })),
+  };
+}
 
 function sancListaChave(texto) {
   return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -146,6 +190,10 @@ function carregarListaSancoes(forcar) {
       if (!resposta.ok) throw new Error((json && json.erro) || 'Não foi possível ler a lista padrão de sanções.');
       const s = json && json.sancoes;
       sancListaEstado.salva = s && Array.isArray(s.itens) && s.itens.length ? { itens: sancListaLimpar(s.itens), atualizado_em: s.atualizado_em || null, atualizado_por: s.atualizado_por || null } : null;
+      ['etapas', 'origens'].forEach((id) => {
+        const l = json && json[id];
+        sancListaEstado.outras[id] = l && Array.isArray(l.itens) && l.itens.length ? { itens: sancListaLimpar(l.itens), atualizado_em: l.atualizado_em || null, atualizado_por: l.atualizado_por || null } : null;
+      });
       sancListaEstado.semTabela = Boolean(json && json.semTabela);
       sancListaEstado.erro = '';
       sancListaEstado.carregada = true;
@@ -154,6 +202,7 @@ function carregarListaSancoes(forcar) {
     } finally {
       sancListaEstado.carregando = null;
     }
+    listasAplicar();
     return sancListaEstado;
   })();
   return sancListaEstado.carregando;
@@ -170,11 +219,41 @@ async function salvarListaSancoes(itens) {
   return sancListaEstado.salva;
 }
 
+// Depois de carregar ou salvar, refaz as listas suspensas que já estão na tela.
+function listasAplicar() {
+  try {
+    if (typeof atualizarListasEtapa === 'function') atualizarListasEtapa();
+    if (typeof atualizarDatalistOrigensNovoCaso === 'function') atualizarDatalistOrigensNovoCaso();
+  } catch (erro) { /* a tela ainda não montou */ }
+}
+
+// Salva uma das listas suspensas editáveis (LISTAS_EDITAVEIS).
+async function salvarLista(id, itens) {
+  if (id === 'sancoes') return salvarListaSancoes(itens);
+  const resposta = await fetch('/api/listas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'salvar', lista: id, itens: sancListaLimpar(itens) }) });
+  const json = await resposta.json().catch(() => null);
+  if (!resposta.ok) throw new Error((json && json.erro) || 'Não foi possível salvar a lista.');
+  const l = json[id];
+  sancListaEstado.outras[id] = { itens: sancListaLimpar(l.itens), atualizado_em: l.atualizado_em || null, atualizado_por: l.atualizado_por || null };
+  sancListaEstado.semTabela = false;
+  listasAplicar();
+  return sancListaEstado.outras[id];
+}
+
+// Apaga a lista salva: a lista suspensa volta à base automática.
+async function restaurarLista(id) {
+  const resposta = await fetch('/api/listas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'restaurar', lista: id }) });
+  const json = await resposta.json().catch(() => null);
+  if (!resposta.ok) throw new Error((json && json.erro) || 'Não foi possível restaurar a lista.');
+  if (id === 'sancoes') sancListaEstado.salva = null; else sancListaEstado.outras[id] = null;
+  listasAplicar();
+}
+
 // Com sessão aberta, já deixa a lista pronta para o formulário de etapa.
 if (typeof authAutenticado === 'function' && typeof fetch === 'function') {
   try { if (authAutenticado()) carregarListaSancoes(); } catch (erro) { /* sem sessão: a lista é buscada quando for usada */ }
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { sancListaChave, sancListaTexto, sancListaLimpar, sancListaBase, sancListaItens, sancListaAceita, sancListaUso, sancListaForaDoPadrao };
+  module.exports = { sancListaChave, sancListaTexto, sancListaLimpar, sancListaBase, sancListaItens, sancListaAceita, sancListaUso, sancListaForaDoPadrao, sancListaEstado, listaSalva, listaItens, listaUsoExato };
 }

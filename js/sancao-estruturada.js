@@ -18,7 +18,7 @@
 //
 // O texto `sancao` continua sendo a fonte e nunca é alterado. Uma etapa pode
 // ter a leitura gravada nas colunas `sancoes`, `desfecho` e `sancoes_fonte`
-// (ver a tela Administração › Sanções padrão). A gravação só vale enquanto o
+// (ver a tela Administração › Listas suspensas). A gravação só vale enquanto o
 // texto da etapa for o mesmo que ela leu (`sancoes_fonte`): se alguém mudar o
 // texto depois, a etapa volta a ser lida do texto.
 //
@@ -330,6 +330,42 @@ function sxPrazosDasLinhas(row) {
   return mapa;
 }
 
+// Status dado à mão a cada linha (coluna sancao_status): Map chave → status.
+// Vale sobre a situação calculada pelas etapas.
+const SX_STATUS_MANUAL = {
+  em_vigor: { situacao: 'aplicada', rotulo: 'Em vigor' },
+  em_prazo: { situacao: 'em_prazo', rotulo: 'Aguardando regularização' },
+  regularizada: { situacao: 'sem_efeito', motivo: 'cumprimento', rotulo: 'Regularizada (sanção caiu)' },
+  recurso: { situacao: 'sem_efeito', motivo: 'recurso', rotulo: 'Retirada em recurso' },
+  executada: { situacao: 'executada', rotulo: 'Executada' },
+};
+function sxStatusDasLinhas(row) {
+  const obj = sxObjetoJson(row && (row.sancaoStatus !== undefined ? row.sancaoStatus : row.sancao_status));
+  const mapa = new Map();
+  if (!obj || Array.isArray(obj)) return mapa;
+  Object.keys(obj).forEach((k) => { if (k !== 'livre' && SX_STATUS_MANUAL[obj[k]]) mapa.set(k, obj[k]); });
+  if (Array.isArray(obj.livre)) obj.livre.forEach((l) => { if (l && Number.isInteger(l.indice) && SX_STATUS_MANUAL[l.status]) mapa.set(`livre:${l.indice}`, l.status); });
+  return mapa;
+}
+
+// Aplica o status dado à mão nas linhas de um item e recalcula a situação do
+// item: a mais forte entre as linhas (a linha sem status manual fica com a
+// calculada). A advertência não tem prazo nem execução: só muda com "Em
+// vigor" e "Retirada em recurso".
+function sxAplicarStatusManual(it) {
+  const linhas = (it.linhas || []).filter((l) => l.manual && SX_STATUS_MANUAL[l.manual] && (it.tipo !== 'advertencia' || l.manual === 'em_vigor' || l.manual === 'recurso'));
+  if (!linhas.length || !it.situacao) return false;
+  const auto = { situacao: it.situacao, motivo: it.motivo || '' };
+  linhas.forEach((l) => { const m = SX_STATUS_MANUAL[l.manual]; l.situacaoAuto = l.situacao || auto.situacao; l.situacao = m.situacao; l.motivo = m.motivo || ''; l.definidaAMao = true; });
+  const efetivas = it.linhas.map((l) => ({ situacao: l.situacao || auto.situacao, motivo: l.situacao ? (l.motivo || '') : auto.motivo }));
+  const forte = efetivas.slice().sort((a, b) => SX_ORDEM_SITUACOES.indexOf(a.situacao) - SX_ORDEM_SITUACOES.indexOf(b.situacao))[0];
+  it.situacaoAuto = auto.situacao; it.motivoAuto = auto.motivo;
+  it.situacao = forte.situacao;
+  it.motivo = forte.situacao === 'sem_efeito' ? (efetivas.some((e) => e.situacao === 'sem_efeito' && e.motivo === 'cumprimento') ? 'cumprimento' : (forte.motivo || 'recurso')) : '';
+  it.manual = true;
+  return true;
+}
+
 // Linhas preenchidas da sanção por categoria de uma etapa:
 // [{ chave, rotulo, texto, ate, itens }]. As linhas livres contam só as
 // preenchidas, na ordem (o mesmo índice de sancao_prazos.livre).
@@ -337,6 +373,7 @@ function sxLinhasDaEtapa(row) {
   const det = sxObjetoJson(row && (row.sancaoDetalhe !== undefined ? row.sancaoDetalhe : row.sancao_detalhe));
   if (!det || Array.isArray(det)) return [];
   const prazos = sxPrazosDasLinhas(row);
+  const status = sxStatusDasLinhas(row);
   const linhas = [];
   const fixa = (k) => { const t = String(det[k] === null || det[k] === undefined ? '' : det[k]).trim(); if (t) linhas.push({ chave: k, rotulo: SX_ROTULOS_LINHA[k], texto: t }); };
   SX_ORDEM_LINHAS.filter((k) => k !== 'geral').forEach(fixa);
@@ -345,7 +382,7 @@ function sxLinhasDaEtapa(row) {
     .filter((l) => l.motivo || l.sancao)
     .forEach((l, i) => { if (l.sancao) linhas.push({ chave: `livre:${i}`, rotulo: l.motivo || `Linha ${i + 1}`, texto: l.sancao }); });
   fixa('geral');
-  return linhas.map((l) => ({ ...l, ate: prazos.get(l.chave) || '', itens: sxLerTexto(l.texto).itens }));
+  return linhas.map((l) => ({ ...l, ate: prazos.get(l.chave) || '', manual: status.get(l.chave) || '', itens: sxLerTexto(l.texto).itens }));
 }
 
 // Linhas de onde veio um item: as que têm o mesmo tipo e modalidade (ou, na
@@ -353,7 +390,7 @@ function sxLinhasDaEtapa(row) {
 function sxLinhasDoItem(linhas, it, decisaoRow) {
   const mesmas = linhas.filter((l) => l.itens.some((x) => x.tipo === it.tipo && x.modalidade === it.modalidade));
   const doTipo = mesmas.length ? mesmas : linhas.filter((l) => l.itens.some((x) => x.tipo === it.tipo));
-  return doTipo.map((l) => ({ chave: l.chave, rotulo: l.rotulo, ate: l.ate, decisao: decisaoRow, situacao: null, motivo: '', certificadaPor: null }));
+  return doTipo.map((l) => ({ chave: l.chave, rotulo: l.rotulo, ate: l.ate, manual: l.manual || '', decisao: decisaoRow, situacao: null, motivo: '', certificadaPor: null }));
 }
 
 // Categorias de uma Certificação: null = vale para o processo todo (sem
@@ -853,6 +890,10 @@ function sxResolverCaso(c) {
     });
     if (p.certificacoes.length && vigente && vigente.itens.some((it) => it.situacao === 'em_prazo')) vigente.notas.push('Certificação de Cumprimento registrada; falta a Decisão da Presidência para encerrar as condicionais');
 
+    // Status dado à mão nas linhas da decisão: vale sobre o que as etapas
+    // calcularam (retirada em recurso, regularizada pelo clube, executada...).
+    if (vigente) vigente.itens.forEach((it) => { if (sxAplicarStatusManual(it) && it.situacao !== 'executada') { it.executadaEm = it.situacaoAuto === 'executada' ? '' : it.executadaEm; } });
+
     // Itens do processo: um por tipo, na situação mais forte.
     const porTipo = new Map();
     (vigente ? vigente.itens : []).forEach((it) => {
@@ -976,6 +1017,6 @@ function sxParaGravar(montado) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     SX_TIPOS, SX_ORDEM_TIPOS, SX_MODALIDADES, SX_SITUACOES, SX_ORDEM_SITUACOES, SX_SITUACOES_COM_SANCAO, SX_DESFECHOS, SX_RELATORES, SX_RELATORIA, SX_ORGAOS, SX_PAPEIS, SX_MOTIVOS_SEM_EFEITO,
-    sxChave, sxChaveFixa, sxLerTexto, sxLinhasDaEtapa, sxPrazosDasLinhas, sxCategoriasCertificacao, sxRegularizarAte, sxItemTexto, sxValor, sxPrazo, sxItemValido, sxItemParaGravar, sxRelatorConhecido, sxNomeRelator, sxTurmaDoRelator, sxTurmaNormal,
+    sxChave, sxChaveFixa, sxLerTexto, SX_STATUS_MANUAL, sxStatusDasLinhas, sxLinhasDaEtapa, sxPrazosDasLinhas, sxCategoriasCertificacao, sxRegularizarAte, sxItemTexto, sxValor, sxPrazo, sxItemValido, sxItemParaGravar, sxRelatorConhecido, sxNomeRelator, sxTurmaDoRelator, sxTurmaNormal,
   };
 }

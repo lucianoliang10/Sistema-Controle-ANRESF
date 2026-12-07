@@ -56,7 +56,7 @@ test('leitura: sem as colunas no banco, o resto continua vindo', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.dados[0].turma, 'Turma 01');
   assert.equal(r.dados[0].sancoes, null);
-  assert.equal(log.leituras.length, 3, 'tenta com as colunas da cobrança, depois com as das sanções e depois sem elas');
+  assert.equal(log.leituras.length, 4, 'tenta com o status, com as colunas da cobrança, com as das sanções e depois sem elas');
 });
 
 test('gravar: só administradores', async () => {
