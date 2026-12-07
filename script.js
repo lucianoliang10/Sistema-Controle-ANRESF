@@ -321,15 +321,26 @@ carregarUsuariosSistema().then(atualizarListaResponsaveis);
 // usados no sistema). Repopulado sempre que os dados do Fluxograma mudam.
 // Objeto e Sanção têm sugestões próprias, por tipo de etapa
 // (js/sugestoes-etapa.js).
+// Base automática dos nomes de etapa: os padrão e os já usados, em ordem
+// alfabética.
+function nomesEtapaBase() {
+  const rows = Array.isArray(dadosFluxograma) ? dadosFluxograma : [];
+  const nomes = new Set(ETAPAS_PADRAO);
+  rows.forEach((r) => { const n = (r.etapa || '').trim(); if (n) nomes.add(n); });
+  return Array.from(nomes).sort((a, b) => String(a).localeCompare(String(b), 'pt-BR', { sensitivity: 'base' }));
+}
+
+// Nomes da lista suspensa "Nome da etapa": a lista salva em Administração ›
+// Listas suspensas, na ordem salva; sem ela, a base automática.
+function nomesEtapaDisponiveis() {
+  return typeof listaItens === 'function' ? listaItens('etapas', nomesEtapaBase()) : nomesEtapaBase();
+}
+
 function atualizarListasEtapa() {
   const rows = Array.isArray(dadosFluxograma) ? dadosFluxograma : [];
   const dlEtapas = document.querySelector('#lista-etapas-padrao');
   if (dlEtapas) {
-    const nomes = new Set(ETAPAS_PADRAO);
-    rows.forEach((r) => { const n = (r.etapa || '').trim(); if (n) nomes.add(n); });
-    dlEtapas.innerHTML = Array.from(nomes)
-      .sort((a, b) => String(a).localeCompare(String(b), 'pt-BR', { sensitivity: 'base' }))
-      .map((n) => `<option value="${esc(n)}"></option>`).join('');
+    dlEtapas.innerHTML = nomesEtapaDisponiveis().map((n) => `<option value="${esc(n)}"></option>`).join('');
   }
 }
 

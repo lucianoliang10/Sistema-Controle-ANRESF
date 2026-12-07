@@ -69,7 +69,9 @@ async function buscarCamposEtapas(supabaseUrl, headers, dadosFluxograma) {
   // responsável.
   // sancao_prazos ("Regularizar até" por linha) e certificacao_categorias
   // (categorias das Certificações) também.
-  const dados = (await buscar('id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio,sancoes,desfecho,sancoes_fonte,sancao_prazos,certificacao_categorias'))
+  // sancao_status (status de cada linha, dado à mão) é a mais nova.
+  const dados = (await buscar('id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio,sancoes,desfecho,sancoes_fonte,sancao_prazos,certificacao_categorias,sancao_status'))
+    || (await buscar('id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio,sancoes,desfecho,sancoes_fonte,sancao_prazos,certificacao_categorias'))
     || (await buscar('id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio,sancoes,desfecho,sancoes_fonte'))
     || (await buscar('id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio'))
     || (await buscar('id,turma,responsavel,sancao_detalhe,arrecadacao'))
@@ -89,6 +91,7 @@ async function buscarCamposEtapas(supabaseUrl, headers, dadosFluxograma) {
     sancoesFonte: etapa.sancoes_fonte ?? null,
     sancaoPrazos: etapa.sancao_prazos ?? null,
     certificacaoCategorias: Array.isArray(etapa.certificacao_categorias) ? etapa.certificacao_categorias : null,
+    sancaoStatus: etapa.sancao_status ?? null,
   }]));
 }
 
@@ -118,7 +121,7 @@ function lerDataEnvio(valor) {
 // data_envio) ainda não existir no Supabase, grava o resto e avisa:
 // detalheIgnorado, arrecadacaoIgnorada e envioIgnorado dizem o que ficou de
 // fora, para o site alertar.
-const COLUNAS_OPCIONAIS = ['sancao_detalhe', 'arrecadacao', 'data_envio', 'sancao_prazos', 'certificacao_categorias'];
+const COLUNAS_OPCIONAIS = ['sancao_detalhe', 'arrecadacao', 'data_envio', 'sancao_prazos', 'certificacao_categorias', 'sancao_status'];
 async function gravarEtapa(url, method, headers, payload) {
   const enviar = async (corpo) => {
     const resposta = await fetch(url, { method, headers, body: JSON.stringify(corpo) });
@@ -143,6 +146,7 @@ async function gravarEtapa(url, method, headers, payload) {
   return {
     ...tentativa, detalheIgnorado: ok && ignoradas.includes('sancao_detalhe'), arrecadacaoIgnorada: ok && ignoradas.includes('arrecadacao'), envioIgnorado: ok && ignoradas.includes('data_envio'),
     prazosIgnorados: ok && ignoradas.includes('sancao_prazos'), categoriasIgnoradas: ok && ignoradas.includes('certificacao_categorias'),
+    statusIgnorado: ok && ignoradas.includes('sancao_status'),
   };
 }
 
@@ -173,6 +177,36 @@ function lerPrazosSancao(valor) {
       const iso = lerDataEnvio(l.ate);
       if (!iso) return false;
       if (!livre.some((x) => x.indice === l.indice)) livre.push({ indice: l.indice, ate: iso });
+    }
+    if (livre.length) limpo.livre = livre.sort((a, b) => a.indice - b.indice);
+  }
+  return Object.keys(limpo).length ? limpo : null;
+}
+
+// Status de cada linha da sanção, dado à mão (coluna sancao_status):
+// { <chave da linha>: status, livre: [{ indice, status }] }. Linha sem status
+// fica no cálculo automático. Vazio vira null; undefined = não mexe.
+const STATUS_SANCAO = ['em_vigor', 'em_prazo', 'regularizada', 'recurso', 'executada'];
+function lerStatusSancao(valor) {
+  if (valor === undefined) return undefined;
+  if (valor === null) return null;
+  if (typeof valor !== 'object' || Array.isArray(valor)) return false;
+  const limpo = {};
+  for (const [chave, status] of Object.entries(valor)) {
+    if (chave === 'livre') continue;
+    if (!CHAVE_LINHA.test(chave)) return false;
+    if (status === null || status === '') continue;
+    if (!STATUS_SANCAO.includes(status)) return false;
+    limpo[chave] = status;
+  }
+  if (valor.livre !== undefined && valor.livre !== null) {
+    if (!Array.isArray(valor.livre) || valor.livre.length > 200) return false;
+    const livre = [];
+    for (const l of valor.livre) {
+      if (!l || typeof l !== 'object' || !Number.isInteger(l.indice) || l.indice < 0 || l.indice > 199) return false;
+      if (l.status === null || l.status === '') continue;
+      if (!STATUS_SANCAO.includes(l.status)) return false;
+      if (!livre.some((x) => x.indice === l.indice)) livre.push({ indice: l.indice, status: l.status });
     }
     if (livre.length) limpo.livre = livre.sort((a, b) => a.indice - b.indice);
   }
@@ -268,6 +302,7 @@ async function listarEtapas(req, res) {
         sancoesFonte: camposEtapa ? camposEtapa.sancoesFonte : null,
         sancaoPrazos: camposEtapa ? camposEtapa.sancaoPrazos : null,
         certificacaoCategorias: camposEtapa ? camposEtapa.certificacaoCategorias : null,
+        sancaoStatus: camposEtapa ? camposEtapa.sancaoStatus : null,
         denunciante: camposCaso ? camposCaso.denunciante : linha.denunciante,
         periodo: camposCaso ? camposCaso.periodo : linha.periodo,
         observacaoCaso: camposCaso ? camposCaso.observacao : linha.observacaoCaso,
@@ -305,6 +340,8 @@ async function criarEtapa(corpo, res) {
   if (prazosSancao === false) return responder(res, 400, { erro: 'sancao_prazos inválido: use { categoria: "AAAA-MM-DD", livre: [{ indice, ate }] }.' });
   const categoriasCert = lerCategoriasCertificacao(corpo.certificacao_categorias);
   if (categoriasCert === false) return responder(res, 400, { erro: 'certificacao_categorias inválido: use uma lista de categorias ou ["todas"].' });
+  const statusSancao = lerStatusSancao(corpo.sancao_status);
+  if (statusSancao === false) return responder(res, 400, { erro: `sancao_status inválido: use { categoria: status }, com status entre ${STATUS_SANCAO.join(', ')}.` });
 
   const payload = {
     caso_id: corpo.caso_id,
@@ -321,6 +358,7 @@ async function criarEtapa(corpo, res) {
     arrecadacao: normalizarDetalhe(corpo.arrecadacao) ?? null,
     sancao_prazos: prazosSancao ?? null,
     certificacao_categorias: categoriasCert ?? null,
+    sancao_status: statusSancao ?? null,
     turma: corpo.turma || null,
     responsavel: corpo.responsavel || null,
     doc: corpo.doc || null,
@@ -337,7 +375,8 @@ async function criarEtapa(corpo, res) {
   if (payload.data_envio === null) delete payload.data_envio; // idem para a data de envio
   if (payload.sancao_prazos === null) delete payload.sancao_prazos; // e para as colunas da cobrança
   if (payload.certificacao_categorias === null) delete payload.certificacao_categorias;
-  const { resposta, dados, detalheIgnorado, arrecadacaoIgnorada, envioIgnorado, prazosIgnorados, categoriasIgnoradas } = await gravarEtapa(`${supabaseUrl}/rest/v1/etapas`, 'POST', headers, payload);
+  if (payload.sancao_status === null) delete payload.sancao_status;
+  const { resposta, dados, detalheIgnorado, arrecadacaoIgnorada, envioIgnorado, prazosIgnorados, categoriasIgnoradas, statusIgnorado } = await gravarEtapa(`${supabaseUrl}/rest/v1/etapas`, 'POST', headers, payload);
 
   if (!resposta.ok) {
     return responder(res, resposta.status, {
@@ -351,6 +390,7 @@ async function criarEtapa(corpo, res) {
   if (envioIgnorado) res.setHeader('X-Data-Envio', 'ignorada');
   if (prazosIgnorados) res.setHeader('X-Sancao-Prazos', 'ignorado');
   if (categoriasIgnoradas) res.setHeader('X-Certificacao-Categorias', 'ignorado');
+  if (statusIgnorado) res.setHeader('X-Sancao-Status', 'ignorado');
   return responder(res, 201, dados);
 }
 
@@ -368,6 +408,8 @@ async function editarEtapa(corpo, res) {
   if (prazosSancao === false) return responder(res, 400, { erro: 'sancao_prazos inválido: use { categoria: "AAAA-MM-DD", livre: [{ indice, ate }] }.' });
   const categoriasCert = lerCategoriasCertificacao(corpo.certificacao_categorias);
   if (categoriasCert === false) return responder(res, 400, { erro: 'certificacao_categorias inválido: use uma lista de categorias ou ["todas"].' });
+  const statusSancao = lerStatusSancao(corpo.sancao_status);
+  if (statusSancao === false) return responder(res, 400, { erro: `sancao_status inválido: use { categoria: status }, com status entre ${STATUS_SANCAO.join(', ')}.` });
 
   const payload = {
     caso_id: corpo.caso_id,
@@ -384,6 +426,7 @@ async function editarEtapa(corpo, res) {
     arrecadacao: normalizarDetalhe(corpo.arrecadacao),
     sancao_prazos: prazosSancao, // undefined = não mexe; null = limpa
     certificacao_categorias: categoriasCert,
+    sancao_status: statusSancao,
     turma: corpo.turma,
     responsavel: corpo.responsavel,
     doc: corpo.doc,
@@ -398,7 +441,7 @@ async function editarEtapa(corpo, res) {
 
   const { supabaseUrl } = getSupabaseConfig();
   const headers = getSupabaseHeaders(true);
-  const { resposta, dados, detalheIgnorado, arrecadacaoIgnorada, envioIgnorado, prazosIgnorados, categoriasIgnoradas, faltaColuna } = await gravarEtapa(`${supabaseUrl}/rest/v1/etapas?id=eq.${encodeURIComponent(corpo.id)}`, 'PATCH', headers, payload);
+  const { resposta, dados, detalheIgnorado, arrecadacaoIgnorada, envioIgnorado, prazosIgnorados, categoriasIgnoradas, statusIgnorado, faltaColuna } = await gravarEtapa(`${supabaseUrl}/rest/v1/etapas?id=eq.${encodeURIComponent(corpo.id)}`, 'PATCH', headers, payload);
 
   // Só a data de envio foi enviada e a coluna não existe.
   if (faltaColuna === 'data_envio') {
@@ -422,6 +465,7 @@ async function editarEtapa(corpo, res) {
   if (envioIgnorado) res.setHeader('X-Data-Envio', 'ignorada');
   if (prazosIgnorados) res.setHeader('X-Sancao-Prazos', 'ignorado');
   if (categoriasIgnoradas) res.setHeader('X-Certificacao-Categorias', 'ignorado');
+  if (statusIgnorado) res.setHeader('X-Sancao-Status', 'ignorado');
   return responder(res, 200, dados);
 }
 

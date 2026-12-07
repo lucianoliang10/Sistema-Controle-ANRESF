@@ -312,11 +312,19 @@ function cbTextoSituacao(x) {
   return `vence em ${cbBr(x.vencimento.data).slice(0, 5)}`;
 }
 
+// Situação de uma linha da decisão: a dada à mão ("Sanções do caso") ou a
+// calculada pelas etapas.
+function cbSituacaoLinha(l) {
+  if (l.definidaAMao && typeof SX_STATUS_MANUAL !== 'undefined' && SX_STATUS_MANUAL[l.manual]) return `${SX_STATUS_MANUAL[l.manual].rotulo.toLowerCase()}, definida à mão`;
+  if (l.cumprida) return `cumprida${l.certificadaPor ? ` · ${cbRotuloEtapa(l.certificadaPor)}` : ''}`;
+  return l.situacao === 'executada' ? 'executada' : 'em aberto';
+}
+
 // Linhas do item para o painel e o detalhe: "Empregados: regularizar até
 // 13/11/2026 · cumprida (Certificação de Cumprimento 012/2026)".
 function cbTextoLinhas(x) {
   return (x.linhas || []).map((l) => {
-    const sit = l.cumprida ? `cumprida${l.certificadaPor ? ` (${cbRotuloEtapa(l.certificadaPor)})` : ''}` : (l.situacao === 'executada' ? 'executada' : 'em aberto');
+    const sit = cbSituacaoLinha(l);
     return `${l.rotulo}: ${l.ate ? `regularizar até ${cbBr(l.ate)}` : 'sem data'} · ${sit}`;
   });
 }

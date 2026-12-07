@@ -114,7 +114,7 @@ function supabase({ linha = null, semTabela = false, logado = true } = {}) {
 
 test('API: lê a lista salva; sem lista devolve null', async () => {
   supabase();
-  assert.deepEqual((await chamar({ method: 'GET' })).json, { sancoes: null });
+  assert.deepEqual((await chamar({ method: 'GET' })).json, { sancoes: null, etapas: null, origens: null });
   supabase({ linha: { chave: 'sancoes_lista', valor: { itens: ['Advertência', 'advertencia', ' Multa '] }, atualizado_em: '2026-11-25T12:00:00Z', atualizado_por: 'Ana' } });
   const lida = await chamar({ method: 'GET' });
   assert.equal(lida.status, 200);
@@ -143,11 +143,52 @@ test('API: validações, tabela ausente e falta de login', async () => {
   assert.equal((await chamar({ method: 'POST', body: { acao: 'outra' } })).status, 400);
   assert.equal(g.length, 0);
   supabase({ semTabela: true });
-  assert.deepEqual((await chamar({ method: 'GET' })).json, { sancoes: null, semTabela: true }, 'sem a tabela o site segue com a base automática');
+  assert.deepEqual((await chamar({ method: 'GET' })).json, { sancoes: null, etapas: null, origens: null, semTabela: true }, 'sem a tabela o site segue com a base automática');
   const semTabela = await chamar({ method: 'POST', body: { acao: 'salvar-sancoes', itens: ['Advertência'] } });
   assert.equal(semTabela.status, 409);
   assert.equal(semTabela.json.semTabela, true);
   supabase({ logado: false });
   assert.equal((await chamar({ method: 'GET' })).status, 401);
   assert.equal((await chamar({ method: 'POST', body: { acao: 'salvar-sancoes', itens: ['A'] } })).status, 401);
+});
+
+test('API: as outras listas suspensas (nomes de etapa e origens) são salvas, lidas e restauradas pela mesma rota', async () => {
+  const g = supabase();
+  const salva = await chamar({ method: 'POST', body: { acao: 'salvar', lista: 'etapas', itens: ['Acórdão - PSO', 'acordao - pso', ' Diligência '] } });
+  assert.equal(salva.status, 200, JSON.stringify(salva.json));
+  assert.equal(g[0].corpo[0].chave, 'lista_etapas');
+  assert.deepEqual(salva.json.etapas.itens, ['Acórdão - PSO', 'Diligência']);
+  assert.equal(salva.json.lista, 'etapas');
+  await chamar({ method: 'POST', body: { acao: 'salvar', lista: 'origens', itens: ['Solvência', 'Denúncia'] } });
+  assert.equal(g[1].corpo[0].chave, 'lista_origens');
+  assert.equal((await chamar({ method: 'POST', body: { acao: 'salvar', lista: 'clubes', itens: ['X'] } })).status, 400, 'lista desconhecida');
+  assert.equal((await chamar({ method: 'POST', body: { acao: 'salvar', lista: 'origens', itens: [] } })).status, 400);
+  // leitura das três de uma vez
+  global.fetch = async (url, opcoes = {}) => {
+    const u = String(url);
+    if (u.includes('/auth/v1/user')) return r(200, { id: 'u1', email: 'ana.souza@exemplo.org', user_metadata: { nome: 'Ana Souza' } });
+    if (opcoes.method === 'DELETE') { g.push({ url: u, apagou: true }); return r(204, null); }
+    return r(200, [{ chave: 'lista_origens', valor: { itens: ['Solvência', 'Denúncia'] }, atualizado_em: '2026-12-07T12:00:00Z', atualizado_por: 'Ana' }, { chave: 'sancoes_lista', valor: { itens: ['Advertência'] } }]);
+  };
+  const lida = (await chamar({ method: 'GET' })).json;
+  assert.deepEqual([lida.sancoes.itens, lida.etapas, lida.origens.itens], [['Advertência'], null, ['Solvência', 'Denúncia']]);
+  const rest = await chamar({ method: 'POST', body: { acao: 'restaurar', lista: 'origens' } });
+  assert.deepEqual(rest.json, { sucesso: true, lista: 'origens', origens: null });
+  assert.match(g[g.length - 1].url, /chave=eq\.lista_origens/);
+});
+
+test('outras listas suspensas: vale a salva, na ordem salva; sem ela, a base automática', () => {
+  estado().outras = { etapas: null, origens: null };
+  assert.deepEqual(Array.from(c.listaItens('etapas', ['Diligência', 'Acórdão - PSO', 'diligencia'])), ['Diligência', 'Acórdão - PSO']);
+  estado().outras.etapas = { itens: ['Acórdão - PSO', 'Diligência'] };
+  assert.deepEqual(Array.from(c.listaItens('etapas', ['Outra'])), ['Acórdão - PSO', 'Diligência']);
+  assert.equal(c.listaSalva('origens'), null);
+  estado().outras = { etapas: null, origens: null };
+});
+
+test('uso de uma lista de textos exatos: quem usa cada item e o que está fora dela', () => {
+  const reg = (caso, texto) => ({ row: { etapa_banco_id: banco++, casoRaiz: String(caso), etapa: texto }, texto });
+  const uso = c.listaUsoExato([reg(1, 'Diligência'), reg(2, 'diligencia'), reg(2, 'Acórdão - PSO'), reg(3, 'Oficio'), reg(4, 'Ofício'), reg(5, '')], ['Diligência', 'Acórdão - PSO', 'Parecer']);
+  assert.deepEqual(Array.from(uso.porItem), [2, 1, 0], 'acento e caixa não separam');
+  assert.deepEqual(JSON.parse(JSON.stringify(uso.fora.map((f) => [f.texto, f.n, f.casos]))), [['Oficio', 2, ['3', '4']]]);
 });

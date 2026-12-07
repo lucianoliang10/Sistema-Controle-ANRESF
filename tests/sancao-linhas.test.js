@@ -158,3 +158,40 @@ test('recurso com sanção por categoria: as linhas e o "Regularizar até" passa
   assert.deepEqual(j(tb.linhas.map((l) => `${l.rotulo}:${l.ate}`)), ['Clubes nacionais:2027-01-15']);
   assert.equal(tb.linhasDe.etapa, 'Plenário - Recursal');
 });
+
+// ---- status dado à mão em cada linha (sancao_status) ----
+
+test('status à mão: vale sobre o calculado, linha a linha; o item fica na situação mais forte', () => {
+  const com = (status) => resolver([e(1, 'Auto de Infração - PSO', '01/08/2026'), acordao({ sancaoStatus: status })]).processos[0];
+  assert.equal(situacoes(com(null)), 'advertencia:aplicada | multa:em_prazo | transfer_ban:em_prazo', 'automático');
+  assert.equal(situacoes(com({ empregados: 'regularizada' })), 'advertencia:aplicada | multa:em_prazo | transfer_ban:em_prazo', 'clubes nacionais segue em prazo');
+  const tudo = com({ empregados: 'regularizada', clubes_nacionais: 'regularizada' });
+  assert.equal(situacoes(tudo), 'advertencia:aplicada | multa:sem_efeito:cumprimento | transfer_ban:sem_efeito:cumprimento');
+  const tb = tudo.vigente.itens.find((it) => it.tipo === 'transfer_ban');
+  assert.deepEqual([tb.manual, tb.situacaoAuto, tb.linhas[0].definidaAMao], [true, 'em_prazo', true]);
+  assert.equal(situacoes(com({ empregados: 'recurso', clubes_nacionais: 'executada' })), 'advertencia:aplicada | multa:executada | transfer_ban:executada');
+  assert.equal(situacoes(com({ empregados: 'recurso', clubes_nacionais: 'recurso' })), 'advertencia:aplicada | multa:sem_efeito:recurso | transfer_ban:sem_efeito:recurso');
+  assert.equal(situacoes(com({ empregados: 'valor desconhecido' })), situacoes(com(null)), 'status desconhecido é ignorado');
+});
+
+test('status à mão: a advertência só muda com "Em vigor" ou "Retirada em recurso"', () => {
+  const com = (status) => situacoes(resolver([e(1, 'Auto de Infração - PSO', '01/08/2026'), acordao({ sancaoStatus: { geral: status } })]).processos[0]);
+  assert.equal(com('regularizada'), 'advertencia:aplicada | multa:em_prazo | transfer_ban:em_prazo');
+  assert.equal(com('executada'), 'advertencia:aplicada | multa:em_prazo | transfer_ban:em_prazo');
+  assert.equal(com('recurso'), 'advertencia:sem_efeito:recurso | multa:em_prazo | transfer_ban:em_prazo');
+});
+
+test('status à mão: o que as etapas dizem pode ser corrigido (certificação já registrada, mas a linha segue em vigor)', () => {
+  const rows = [e(1, 'Auto de Infração - PSO', '01/08/2026'), acordao({ sancaoStatus: { clubes_nacionais: 'em_prazo' }, sancaoPrazos: { clubes_nacionais: '2026-12-20' } }), e(3, 'Certificação de Cumprimento', '10/11/2026'), e(4, 'Decisão da Presidência', '12/11/2026')];
+  const p = resolver(rows).processos[0];
+  assert.equal(situacoes(p), 'advertencia:aplicada | multa:em_prazo | transfer_ban:em_prazo', 'empregados caiu pela certificação; clubes nacionais, à mão, segue em prazo');
+  assert.deepEqual(j(p.vigente.itens.find((it) => it.tipo === 'transfer_ban').linhas.map((l) => `${l.rotulo}:${l.situacao}`)), ['Empregados:sem_efeito', 'Clubes nacionais:em_prazo']);
+});
+
+test('status à mão na cobrança: retirada em recurso sai da cobrança; regularizada fica como cumprida', () => {
+  const rows = (status) => [e(1, 'Auto de Infração - PSO', '01/08/2026'), acordao({ sancaoStatus: status, sancaoPrazos: { empregados: '2026-12-20', clubes_nacionais: '2026-12-20' } })];
+  assert.deepEqual(j(montar(rows({ empregados: 'recurso', clubes_nacionais: 'recurso' })).itens.map((x) => x.tipo)), []);
+  assert.deepEqual(j(montar(rows({ empregados: 'regularizada', clubes_nacionais: 'regularizada' })).itens.map((x) => `${x.tipo}:${x.status}`)), ['transfer_ban:cumprido', 'multa:cumprido']);
+  const parte = montar(rows({ empregados: 'regularizada' })).itens.find((x) => x.tipo === 'transfer_ban');
+  assert.equal(`${parte.status} ${parte.vencimento.linha.rotulo}`, 'em_prazo Clubes nacionais');
+});
