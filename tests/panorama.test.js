@@ -305,9 +305,50 @@ test('retrato: casos ainda sem processo sancionador entram como "em instrução"
   assert.match(html, /caso ainda em instrução/);
 });
 
-test('"Dados até" começa no mês atual', () => {
+test('"Dados até" começa em hoje, por dia', () => {
   const d = new Date();
-  assert.equal(contexto.panCortePadrao(), `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  assert.equal(contexto.panCortePadrao(), `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+});
+
+test('período por dia: "Dados de" e "Dados até" contam até o dia; o mês inteiro continua valendo', () => {
+  assert.equal(contexto.panDentroDoCorte({ dataEnvio: '15/08/2026' }, '2026-08-15'), true, 'o próprio dia entra');
+  assert.equal(contexto.panDentroDoCorte({ dataEnvio: '16/08/2026' }, '2026-08-15'), false);
+  assert.equal(contexto.panDentroDoCorte({ dataEnvio: '' }, '2026-08-15'), true, 'sem data entra sempre');
+  assert.equal(contexto.panFimDoMes('2026-08-15'), new Date(2026, 7, 15, 23, 59, 59, 999).getTime());
+  assert.equal(contexto.panInicioDoMes('2026-07-10'), new Date(2026, 6, 10).getTime());
+  assert.equal(contexto.panInicioDoMes('2026-02-30'), 0, 'data que não existe = sem início');
+  assert.equal(contexto.panFimDoMes('2026-02-30'), Number.POSITIVE_INFINITY, 'data que não existe = sem corte');
+  assert.equal(contexto.panPeriodoTexto('2026-08-15', ''), 'até 15/08/2026');
+  assert.equal(contexto.panPeriodoTexto('2026-08-15', '2026-07-10'), 'de 10/07/2026 a 15/08/2026');
+  // o resumo conta só o que está dentro dos dois dias
+  const linhas = [
+    { casoRaiz: '1', clube: 'Clube A', etapa: 'Auto de Infração - PSO', dataEnvio: '09/07/2026', statusEtapa: 'Finalizado' },
+    { casoRaiz: '2', clube: 'Clube B', etapa: 'Auto de Infração - PSO', dataEnvio: '10/07/2026', statusEtapa: 'Finalizado' },
+    { casoRaiz: '3', clube: 'Clube C', etapa: 'Auto de Infração - PSO', dataEnvio: '15/08/2026', statusEtapa: 'Finalizado' },
+    { casoRaiz: '4', clube: 'Clube D', etapa: 'Auto de Infração - PSO', dataEnvio: '16/08/2026', statusEtapa: 'Finalizado' },
+  ];
+  assert.equal(contexto.panResumo(linhas, '2026-08-15', '2026-07-10').listaAutos.length, 2, 'dias 10/07 e 15/08');
+  assert.equal(contexto.panResumo(linhas, '2026-08-15').listaAutos.length, 3, 'sem início: tudo até 15/08');
+  assert.equal(contexto.panResumo(linhas, '2026-08', '2026-07').listaAutos.length, 4, 'meses inteiros');
+});
+
+test('filtro de período: a data mexida manda e a outra acompanha', () => {
+  const estado = () => JSON.parse(vm.runInContext('JSON.stringify([panInicio, panCorte])', contexto));
+  vm.runInContext("panAba = 'sancoes'; panInicio = ''; panCorte = '2026-08-15';", contexto);
+  try {
+    contexto.panDefinirFiltro('inicio', '2026-07-10');
+    assert.deepEqual(estado(), ['2026-07-10', '2026-08-15']);
+    contexto.panDefinirFiltro('inicio', '2026-09-01');
+    assert.deepEqual(estado(), ['2026-09-01', '2026-09-01'], 'início depois do fim: o fim acompanha');
+    contexto.panDefinirFiltro('corte', '2026-08-20');
+    assert.deepEqual(estado(), ['2026-08-20', '2026-08-20'], 'fim antes do início: o início acompanha');
+    contexto.panDefinirFiltro('inicio', '');
+    assert.deepEqual(estado(), ['', '2026-08-20']);
+    contexto.panDefinirFiltro('corte', '');
+    assert.deepEqual(estado(), ['', contexto.panCortePadrao()], 'campo apagado volta para hoje');
+  } finally {
+    vm.runInContext("panInicio = ''; panCorte = panCortePadrao();", contexto);
+  }
 });
 
 test('retrato: colunas de sanção seguem a origem do recorte', () => {
@@ -703,19 +744,19 @@ test('caso só com etapa sem data não entra num período', () => {
   assert.equal(contexto.panResumo(linhas, '2026-08', '2026-07').autos, 1);
 });
 
-test('filtros: os dois meses, o botão "Desde o início" e a nota do período', () => {
+test('filtros: as duas datas, o botão "Desde o início" e a nota do período', () => {
   const semInicio = contexto.panFiltros(contexto.panResumo(rows, '2026-08'), []);
-  assert.match(semInicio, /Dados de<\/span><input id="pan-inicio" type="month" value=""/);
+  assert.match(semInicio, /Dados de<\/span><input id="pan-inicio" type="date" value=""/);
   assert.match(semInicio, /Dados até<\/span><input id="pan-corte"/);
   assert.doesNotMatch(semInicio, /pan-inicio-limpar/);
   assert.match(semInicio, /1 etapa sem data foi incluída/);
-  vm.runInContext("panInicio = '2026-07'; panCorte = '2026-08';", contexto);
+  vm.runInContext("panInicio = '2026-07-01'; panCorte = '2026-08-31';", contexto);
   try {
-    const html = contexto.panFiltros(contexto.panResumo(rows, '2026-08', '2026-07'), []);
-    assert.match(html, /id="pan-inicio" type="month" value="2026-07" max="2026-08"/);
-    assert.match(html, /id="pan-corte" type="month" value="2026-08" min="2026-07"/);
+    const html = contexto.panFiltros(contexto.panResumo(rows, '2026-08-31', '2026-07-01'), []);
+    assert.match(html, /id="pan-inicio" type="date" value="2026-07-01" max="2026-08-31"/);
+    assert.match(html, /id="pan-corte" type="date" value="2026-08-31" min="2026-07-01"/);
     assert.match(html, /id="pan-inicio-limpar"[^>]*>Desde o início</);
-    assert.match(html, /Período de jul\/2026 a ago\/2026: autos, decisões e sanções contam pela data da etapa/);
+    assert.match(html, /Período de 01\/07\/2026 a 31\/08\/2026: autos, decisões e sanções contam pela data da etapa/);
     assert.match(html, /1 etapa sem data ficou de fora/);
     assert.match(contexto.panKpis(contexto.panResumo(rows, '2026-08', '2026-07')), /com etapa no período · 0 em andamento · 2 finalizados/);
   } finally {
@@ -779,7 +820,7 @@ test('filtros da aba Prazos: usam o estado dela e a nota fala de prazos', () => 
   const r = contexto.panResumo(rows, '2026-08', '2026-07');
   const html = contexto.panFiltros(r, [['Solvência|2026', 'Solvência · 2026', 3]], { corte: '2026-08', inicio: '2026-07', recorte: 'Solvência|2026' }, true);
   assert.match(html, /aria-label="Filtros dos prazos"/);
-  assert.match(html, /id="pan-inicio" type="month" value="2026-07" max="2026-08"/);
+  assert.match(html, /id="pan-inicio" type="date" value="2026-07" max="2026-08"/);
   assert.match(html, /<option value="Solvência\|2026" selected>/);
   assert.match(html, /Período de jul\/2026 a ago\/2026: entram os casos que tiveram alguma etapa no período\./);
   assert.match(html, /Clique num processo para abrir o caso\./);
