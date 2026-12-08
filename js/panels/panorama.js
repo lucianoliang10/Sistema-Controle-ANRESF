@@ -1,25 +1,27 @@
-// Painel Panorama: visão geral do trabalho da Agência até um mês de corte —
+// Painel Panorama: visão geral do trabalho da Agência até uma data de corte —
 // casos, autos de infração, decisões (acórdãos) e sanções. Reaproveita as
 // regras de Sanções (operacional.js): ehAutoInfracao, ehAcordao,
 // processosSancionadoresDoCaso, sancPartesEfetivas, sancTurmaLabel.
 //
 // Corte temporal: a data de cada etapa é dataEnvio (ou dataEtapa). Uma etapa
-// conta "até o mês X" quando a sua data é anterior ou igual ao fim de X.
+// conta "até o dia X" quando a sua data é anterior ou igual a X.
 // Etapas SEM data entram sempre — o painel informa quantas são.
 //
-// Período ("Dados de" + "Dados até"): com um mês inicial escolhido, o painel
-// mostra o que aconteceu DENTRO do período. Ver panResumo.
+// Período ("Dados de" + "Dados até"): os dois campos são datas, por DIA
+// ('aaaa-mm-dd'). Com uma data inicial escolhida, o painel mostra o que
+// aconteceu DENTRO do período. Ver panResumo. As funções de data continuam
+// aceitando o mês inteiro ('aaaa-mm': do dia 1º ao último dia).
 //
 // Caso finalizado: quem manda é o STATUS DO CASO, e a data da última etapa diz
 // em que período ele se encerrou. Ver panCasoFinalizado.
 
-// "Dados até" começa no mês de hoje (aaaa-mm), recalculado a cada abertura.
+// "Dados até" começa em hoje (aaaa-mm-dd), recalculado a cada abertura.
 function panCortePadrao() {
   const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 let panCorte = panCortePadrao();
-// "Dados de" (aaaa-mm). Vazio = desde o início, como sempre foi.
+// "Dados de" (aaaa-mm-dd). Vazio = desde o início, como sempre foi.
 let panInicio = '';
 // Card aberto no detalhe do rodapé: { dim, val }. null = nenhum.
 let panDrill = null;
@@ -57,32 +59,51 @@ function panMesChave(data) {
   return panMesChaveDeMs(panMs(data));
 }
 
+// Rótulo de um mês ('YYYY-MM' → "ago/2026") ou de um dia ('YYYY-MM-DD' →
+// "15/08/2026").
 function panMesLabel(chave) {
+  const dia = String(chave || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dia) return `${dia[3]}/${dia[2]}/${dia[1]}`;
   const m = String(chave || '').match(/^(\d{4})-(\d{2})$/);
   if (!m) return chave || '—';
   return `${PAN_MESES_ABREV[+m[2] - 1] || m[2]}/${m[1]}`;
 }
 
-// Último instante do mês 'YYYY-MM'. Corte inválido -> Infinity (sem corte).
+// Data válida 'YYYY-MM-DD' → [ano, mês, dia]; senão null.
+function panPartesDoDia(chave) {
+  const m = String(chave || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  return d.getMonth() === +m[2] - 1 && d.getDate() === +m[3] ? [+m[1], +m[2], +m[3]] : null;
+}
+
+// Último instante do corte: do dia 'YYYY-MM-DD' ou do mês 'YYYY-MM'. Corte
+// inválido -> Infinity (sem corte).
 function panFimDoMes(chave) {
+  const dia = panPartesDoDia(chave);
+  if (dia) return new Date(dia[0], dia[1] - 1, dia[2], 23, 59, 59, 999).getTime();
   const m = String(chave || '').match(/^(\d{4})-(\d{2})$/);
   if (!m) return Number.POSITIVE_INFINITY;
   return new Date(+m[1], +m[2], 0, 23, 59, 59, 999).getTime();
 }
 
-// Primeiro instante do mês 'YYYY-MM'. Sem mês inicial -> 0 (desde o início).
+// Primeiro instante do início: do dia 'YYYY-MM-DD' ou do mês 'YYYY-MM'. Sem
+// data inicial -> 0 (desde o início).
 function panInicioDoMes(chave) {
+  const dia = panPartesDoDia(chave);
+  if (dia) return new Date(dia[0], dia[1] - 1, dia[2]).getTime();
   const m = String(chave || '').match(/^(\d{4})-(\d{2})$/);
   if (!m) return 0;
   return new Date(+m[1], +m[2] - 1, 1).getTime();
 }
 
-// "até nov/2026" ou "de jul/2026 a nov/2026".
+// "até 30/11/2026" ou "de 01/07/2026 a 30/11/2026" (com meses: "até nov/2026").
 function panPeriodoTexto(corte, inicio) {
   return panInicioDoMes(inicio) ? `de ${panMesLabel(inicio)} a ${panMesLabel(corte)}` : `até ${panMesLabel(corte)}`;
 }
 
-// Regra pura do corte (testável): sem data entra; com data, só até o fim do mês.
+// Regra pura do corte (testável): sem data entra; com data, só até o fim do
+// dia (ou do mês) de corte.
 function panDentroDoCorte(row, corte) {
   const ms = panMs(panDataEtapa(row));
   if (!ms) return true;
@@ -334,7 +355,7 @@ function panCard(titulo, sub, entries, cor, dim) {
   const max = entries.reduce((m, [, v]) => Math.max(m, v), 0);
   const corpo = entries.length
     ? entries.map(([label, value, val]) => panBar(label, value, max, cor, dim, val)).join('')
-    : `<div class="op-empty">${panInicio ? 'Sem dados neste período.' : 'Sem dados até este mês.'}</div>`;
+    : `<div class="op-empty">${panInicio ? 'Sem dados neste período.' : 'Sem dados até esta data.'}</div>`;
   return `<section class="op-card pan-card"><div class="op-card-head"><div><h3>${esc(titulo)}</h3>${sub ? `<p class="op-muted">${esc(sub)}</p>` : ''}</div></div><div class="op-card-body pan-bars">${corpo}</div></section>`;
 }
 
@@ -351,7 +372,7 @@ function panFiltros(resumo, opcoesRecorte, estado = { corte: panCorte, inicio: p
     ? `${resumo.semData} ${resumo.semData === 1 ? 'etapa sem data foi incluída' : 'etapas sem data foram incluídas'} na contagem, por não ser possível situá-las no tempo.`
     : 'Todas as etapas contadas têm data.';
   const fora = resumo.semData ? ` ${resumo.semData} ${resumo.semData === 1 ? 'etapa sem data ficou' : 'etapas sem data ficaram'} de fora.` : '';
-  // Com mês inicial, o painel mostra o período, e etapa sem data não entra.
+  // Com data inicial, o painel mostra o período, e etapa sem data não entra.
   let nota;
   if (prazos) {
     nota = resumo.inicio
@@ -364,9 +385,9 @@ function panFiltros(resumo, opcoesRecorte, estado = { corte: panCorte, inicio: p
   }
   const dica = prazos ? 'Clique num processo para abrir o caso.' : 'Clique em qualquer número ou barra para ver os registros que o compõem.';
   return `<section class="pan-filtros" aria-label="${prazos ? 'Filtros dos prazos' : 'Filtros das sanções'}">
-    <label class="pan-field"><span class="pan-label">Dados de</span><input id="pan-inicio" type="month" value="${esc(estado.inicio)}" max="${esc(estado.corte)}" title="Mês inicial. Vazio conta desde o início."></label>
-    <label class="pan-field"><span class="pan-label">Dados até</span><input id="pan-corte" type="month" value="${esc(estado.corte)}"${estado.inicio ? ` min="${esc(estado.inicio)}"` : ''} max="2099-12"></label>
-    ${estado.inicio ? '<button type="button" class="pan-desde-inicio" id="pan-inicio-limpar" title="Tirar o mês inicial e contar desde o início">Desde o início</button>' : ''}
+    <label class="pan-field"><span class="pan-label">Dados de</span><input id="pan-inicio" type="date" value="${esc(estado.inicio)}" max="${esc(estado.corte)}" title="Data inicial. Vazio conta desde o início."></label>
+    <label class="pan-field"><span class="pan-label">Dados até</span><input id="pan-corte" type="date" value="${esc(estado.corte)}"${estado.inicio ? ` min="${esc(estado.inicio)}"` : ''} max="2099-12-31" title="Data final: entram as etapas até este dia."></label>
+    ${estado.inicio ? '<button type="button" class="pan-desde-inicio" id="pan-inicio-limpar" title="Tirar a data inicial e contar desde o início">Desde o início</button>' : ''}
     <label class="pan-field pan-field-recorte"><span class="pan-label">Recorte</span><select id="pan-recorte">
       <option value="todos"${estado.recorte === 'todos' ? ' selected' : ''}>Todos os casos</option>
       ${(opcoesRecorte || []).map(([k, l, n]) => `<option value="${esc(k)}"${estado.recorte === k ? ' selected' : ''}>${esc(l)} (${n} ${n === 1 ? 'caso' : 'casos'})</option>`).join('')}
@@ -760,7 +781,7 @@ function panRetratoSecao(r, chave, hojeMs) {
   return `<section class="pan-retrato${colunas.length > 1 ? ' pan-rt-larga' : ''}" aria-label="Retrato do recorte">
     <div class="pan-rt-head"><span class="pan-label">Retrato do recorte · dados ${esc(panPeriodoTexto(panCorte, panInicio))}</span><h3>${esc(titulo)}</h3></div>
     ${rt.total ? panRetratoKpis(rt, chave) : ''}
-    ${rt.total ? `<div class="pan-rt-tabelas">${tabelas}</div>` : `<div class="op-empty">Nenhum caso neste recorte ${panInicio ? 'no período escolhido' : 'até o mês escolhido'}.</div>`}
+    ${rt.total ? `<div class="pan-rt-tabelas">${tabelas}</div>` : `<div class="op-empty">Nenhum caso neste recorte ${panInicio ? 'no período escolhido' : 'até a data escolhida'}.</div>`}
     ${rt.total ? `<p class="pan-rt-legenda"><b>Legenda</b> colunas = categorias de sanção da origem do recorte · ADV advertência · TB transferban · M multa (com o valor) · 20k/dia multa diária · PB exclusão do PARF-B · ARQ arquivado · <sup>*</sup> prospectivo/condicionado · passe o mouse para o texto completo · linhas em destaque: em pauta${rt.linhas.some((l) => l.situacao === 'instrucao') ? ' · situação em itálico: caso ainda em instrução' : ''} · clique numa linha para abrir o caso.</p>` : ''}
   </section>`;
 }
@@ -771,8 +792,8 @@ function panRetratoSecao(r, chave, hojeMs) {
 // os finalizados e os julgados. No caso "Julgado" os trâmites da Agência já
 // terminaram; ele só segue aberto enquanto a Unidade Técnica acompanha a
 // regularização do clube. Os demais (em andamento, em fase de recurso) entram
-// à parte, contados até a data de referência (hoje, ou o fim do mês de corte
-// quando ele já passou).
+// à parte, contados até a data de referência (hoje, ou a data de corte quando
+// ela já passou).
 //
 // Não contam: o prazo da etapa (é uma data-limite, não um fato do caso) e a
 // data de cadastro do registro no sistema. Datas depois da data de referência
@@ -1261,8 +1282,10 @@ function panDefinirFiltro(campo, valor) {
   let corte = prazos ? panTempoCorte : panCorte;
   let inicio = prazos ? panTempoInicio : panInicio;
   let recorte = prazos ? panTempoRecorte : panRecorte;
-  if (campo === 'corte') { corte = valor || panCortePadrao(); if (inicio && inicio > corte) inicio = corte; }
-  if (campo === 'inicio') { inicio = /^\d{4}-\d{2}$/.test(valor) ? valor : ''; if (inicio && inicio > corte) corte = inicio; }
+  // Compara pelas datas, não pelo texto (o valor pode ser dia ou mês).
+  const depois = (ini, fim) => panInicioDoMes(ini) > panFimDoMes(fim);
+  if (campo === 'corte') { corte = Number.isFinite(panFimDoMes(valor)) ? valor : panCortePadrao(); if (inicio && depois(inicio, corte)) inicio = corte; }
+  if (campo === 'inicio') { inicio = panInicioDoMes(valor) ? valor : ''; if (inicio && depois(inicio, corte)) corte = inicio; }
   if (campo === 'recorte') recorte = valor || 'todos';
   if (prazos) { panTempoCorte = corte; panTempoInicio = inicio; panTempoRecorte = recorte; panTempoExpandido = false; panTempoMenu = ''; }
   else { panCorte = corte; panInicio = inicio; panRecorte = recorte; panDrill = null; } // o detalhe aberto pode não existir no novo filtro
