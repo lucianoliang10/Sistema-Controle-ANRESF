@@ -102,3 +102,9 @@
 @media(max-width:1300px){#julgamentos .op-kpis{grid-template-columns:repeat(3,minmax(150px,1fr))}}
 @media(max-width:760px){#julgamentos .op-kpis{grid-template-columns:1fr}}
 .sanc-ordem{margin-top:6px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+/* Dossiê do Clube: um indicador por status do caso */
+#dossie .op-kpis{grid-template-columns:repeat(9,minmax(0,1fr))}
+#dossie .op-kpi{padding-left:13px;padding-right:10px}
+@media(max-width:1500px){#dossie .op-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(max-width:900px){#dossie .op-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){#dossie .op-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
