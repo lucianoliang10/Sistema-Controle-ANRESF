@@ -98,3 +98,35 @@ test('distribuição finalizada: segue o fluxo normal do relator', () => {
 test('distribuição finalizada sem nenhuma outra etapa do julgamento: fora do painel, como antes', () => {
   assert.equal(julgamentoDoCaso(caso([etapa('Despacho de Distribuição', 'Finalizado')])), null);
 });
+
+// ---- Casos por relator ----
+
+test('casos por relator: conta cada caso uma vez por relator, com a situação de cada distribuição', () => {
+  const { julgCasosPorRelator } = contexto;
+  const c = (n, clube, rows) => ({ caso: String(n), clube, serie: 'A', origem: 'Solvência', rows: rows.map((r) => ({ casoRaiz: String(n), ...r })) });
+  const lista = julgCasosPorRelator([
+    // julgado na 1ª instância
+    c(1, 'Clube Um', [etapa('Despacho do Relator', 'Finalizado', { responsavel: 'Ana Prado' }), etapa('Acórdão - PSO', 'Finalizado', { sancao: 'Advertência' })]),
+    // ainda com o relator; grafia sem acento é a mesma pessoa
+    c(2, 'Clube Dois', [etapa('Despacho do Relator', 'Pendente ANRESF', { responsavel: 'ana prado' })]),
+    // relatoria concluída, acórdão pendente
+    c(3, 'Clube Três', [etapa('Despacho do Relator', 'Finalizado', { responsavel: 'Bruno Lima' }), etapa('Acórdão - PSO', 'Aguardando etapa anterior')]),
+    // julgado na 1ª instância por Bruno; recurso com Ana, ainda aberto
+    c(4, 'Clube Quatro', [etapa('Despacho do Relator', 'Finalizado', { responsavel: 'Bruno Lima' }), etapa('Acórdão - PSO', 'Finalizado', { sancao: 'Multa' }), etapa('Despacho do Relator - Recursal', 'Pendente ANRESF', { responsavel: 'Ana Prado' })]),
+    // despacho sem relator
+    c(5, 'Clube Cinco', [etapa('Despacho do Relator', 'Pendente ANRESF')]),
+    // sem despacho: não entra
+    c(6, 'Clube Seis', [etapa('Acórdão - PSS', 'Finalizado', { sancao: 'Advertência' })]),
+  ]);
+  const resumo = JSON.parse(JSON.stringify(lista.map((r) => [r.relator, r.total, r.comRelator, r.aguardando, r.julgados, r.recursos])));
+  assert.deepEqual(resumo, [['Ana Prado', 3, 2, 0, 1, 1], ['Bruno Lima', 2, 0, 1, 1, 0], ['Relator não definido', 1, 1, 0, 0, 0]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(lista[0].itens.map((i) => `${i.caso}:${i.rito}:${i.situacao}`))), ['1:original:julgado', '2:original:com-relator', '4:recurso:com-relator']);
+});
+
+test('casos por relator: o mesmo caso na 1ª instância e no recurso conta um caso e duas distribuições', () => {
+  const lista = contexto.julgCasosPorRelator([{ caso: '9', clube: 'Clube Nove', serie: 'B', origem: 'Denúncia', rows: [
+    etapa('Despacho do Relator', 'Finalizado', { responsavel: 'Ana Prado' }), etapa('Acórdão - PSO', 'Finalizado', { sancao: 'Multa' }),
+    etapa('Despacho do Relator - Recursal', 'Finalizado', { responsavel: 'Ana Prado' }), etapa('Plenário - Recursal', 'Finalizado', { sancao: 'Recurso desprovido' }),
+  ] }]);
+  assert.deepEqual(JSON.parse(JSON.stringify([lista[0].total, lista[0].julgados, lista[0].recursos, lista[0].itens.length])), [1, 2, 1, 2]);
+});

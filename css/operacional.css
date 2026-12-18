@@ -108,3 +108,23 @@
 @media(max-width:1500px){#dossie .op-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media(max-width:900px){#dossie .op-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:560px){#dossie .op-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Julgamentos: casos por relator */
+#julgamentos .julg-rel-tbl{width:100%}
+#julgamentos .julg-rel-tbl th.n,#julgamentos .julg-rel-tbl td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+#julgamentos .julg-rel-tbl thead th.n{white-space:normal}
+#julgamentos .julg-rel-nome{display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:none;font:inherit;color:var(--text);cursor:pointer;text-align:left}
+#julgamentos .julg-rel-nome b{font-size:14px;text-decoration:underline;text-decoration-color:var(--purple-bd);text-underline-offset:3px}
+#julgamentos .julg-rel-nome i{font-style:normal;font-size:10px;color:var(--dim)}
+#julgamentos .julg-rel-nome:hover b{text-decoration-color:var(--purple)}
+#julgamentos .julg-rel-nome:focus-visible{outline:2px solid var(--purple);outline-offset:3px;border-radius:4px}
+#julgamentos .julg-rel-total{min-width:150px}
+#julgamentos .julg-rel-total strong{font-size:16px;margin-right:10px}
+#julgamentos .julg-rel-barra{display:inline-block;vertical-align:middle;width:90px;height:8px;border-radius:4px;background:#EFECE6;overflow:hidden}
+#julgamentos .julg-rel-barra i{display:block;height:8px;border-radius:0 4px 4px 0;background:var(--purple)}
+#julgamentos .julg-rel-zero{color:var(--xdim)}
+#julgamentos .julg-rel-linha.aberta td{background:var(--purple-bg);border-bottom:0}
+#julgamentos .julg-rel-linha.sem-nome b{color:var(--dim);font-weight:700}
+#julgamentos .julg-rel-det>td{background:var(--purple-bg);padding:0 12px 12px}
+#julgamentos .julg-rel-casos{background:#fff;border-radius:12px;font-size:12.5px}
+#julgamentos .julg-rel-casos tr[data-caso]{cursor:pointer}
+#julgamentos .julg-rel-nota{margin:12px 0 0;font-size:12px;color:var(--dim);line-height:1.5}

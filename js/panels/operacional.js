@@ -2,7 +2,8 @@ let opCarregando = false;
 const opState = {
   dossieClube: '', dossieCaso: 'todos',
   idsBusca: '', idsClubes: [], idsTipos: [], idsSituacoes: [], idsSortCol: '', idsSortDir: 'asc',
-  julgBusca: '', julgPendencia: 'todas', julgRota: 'todas', julgProcesso: 'todos', julgClube: 'todos', julgRecorte: null
+  julgBusca: '', julgPendencia: 'todas', julgRota: 'todas', julgProcesso: 'todos', julgClube: 'todos', julgRecorte: null,
+  julgRelator: null, // relator com a lista de casos aberta em "Casos por relator"
 };
 
 function opVal(v, fb = 'Não informado') { return v === null || v === undefined || v === '' ? fb : v; }
@@ -720,6 +721,72 @@ function julgLinhaExport(j){ return [opCasoTitulo(j.caso), j.clube, j.serie, j.o
 
 async function julgAtualizarBusca(input){ opState.julgBusca=input.value; const cursor=input.selectionStart??input.value.length; await renderJulgamentos(); const n=document.querySelector('#julg-busca'); if(!n) return; n.focus(); n.setSelectionRange(cursor,cursor); }
 
+// ---- Casos por relator ----
+// Quantos casos cada relator teve: todos os casos distribuídos a ele pelo
+// "Despacho do Relator" (o nome é o Responsável da etapa), inclusive os já
+// julgados. O despacho do rito recursal conta à parte (rito 'recurso'): o
+// mesmo caso pode ter um relator na 1ª instância e outro no recurso.
+// Situação de cada distribuição:
+//   * com-relator: o despacho ainda está aberto;
+//   * aguardando-julgamento: relatoria concluída, sem a decisão finalizada;
+//   * julgado: a decisão do rito já foi finalizada (acórdão; no recurso,
+//     Plenário ou acórdão recursal).
+// Despacho sem responsável entra em "Relator não definido".
+const JULG_REL_SITUACOES = { 'com-relator': 'Com o relator', 'aguardando-julgamento': 'Aguardando julgamento', julgado: 'Julgado' };
+function julgCasosPorRelator(casos = caseSummaries()) {
+  const mapa = new Map();
+  (casos || []).forEach((c) => {
+    const porRito = new Map(); // "relator|rito" -> etapas de despacho
+    c.rows.filter((r) => ehDespachoRelator(r.etapa)).forEach((r) => {
+      const bruto = (r.responsavel || '').trim();
+      const nome = bruto ? (typeof sxNomeRelator === 'function' ? sxNomeRelator(bruto) : sancNomeRelator(bruto)) : '';
+      const rito = ehEtapaRecursal(r.etapa) ? 'recurso' : 'original';
+      const k = `${sancChaveNome(nome)}|${rito}`;
+      if (!porRito.has(k)) porRito.set(k, { nome, rito, rows: [] });
+      porRito.get(k).rows.push(r);
+    });
+    const julgadoOriginal = c.rows.some((r) => !ehEtapaRecursal(r.etapa) && !ehPlenario(r.etapa) && !ehReconsideracao(r.etapa) && ehAcordao(r.etapa, r.sancao) && isFinalizada(r));
+    const julgadoRecurso = c.rows.some((r) => (ehPlenario(r.etapa) || (ehEtapaRecursal(r.etapa) && normStatus(r.etapa).includes('acordao'))) && isFinalizada(r));
+    porRito.forEach((v) => {
+      const chave = sancChaveNome(v.nome);
+      if (!mapa.has(chave)) mapa.set(chave, { chave, relator: v.nome || 'Relator não definido', semNome: !v.nome, itens: [] });
+      const ultimo = julgMaisRecente(v.rows);
+      const situacao = v.rows.some((r) => !isFinalizada(r)) ? 'com-relator' : ((v.rito === 'recurso' ? julgadoRecurso : julgadoOriginal) ? 'julgado' : 'aguardando-julgamento');
+      mapa.get(chave).itens.push({ caso: c.caso, clube: c.clube, serie: c.serie, origem: c.origem, rito: v.rito, situacao, etapa: ultimo.etapa, id: ultimo.id || '', data: ultimo.dataEnvio || ultimo.dataEtapa || '' });
+    });
+  });
+  return Array.from(mapa.values()).map((g) => {
+    const conta = (sit) => g.itens.filter((i) => i.situacao === sit).length;
+    const turma = g.semNome ? '' : ((typeof sxTurmaDoRelator === 'function' ? sxTurmaDoRelator(g.relator) : '') || sancTurmaDoRelator(g.relator) || '');
+    return {
+      ...g, turma, total: new Set(g.itens.map((i) => String(i.caso))).size,
+      comRelator: conta('com-relator'), aguardando: conta('aguardando-julgamento'), julgados: conta('julgado'), recursos: g.itens.filter((i) => i.rito === 'recurso').length,
+      itens: g.itens.slice().sort((a, b) => compararCaso(String(a.caso), String(b.caso)) || (a.rito === b.rito ? 0 : (a.rito === 'original' ? -1 : 1))),
+    };
+  }).sort((a, b) => (a.semNome - b.semNome) || (b.total - a.total) || a.relator.localeCompare(b.relator, 'pt-BR'));
+}
+
+function julgRelatoresHtml(relatores) {
+  if (!relatores.length) return `<section class="op-card julg-rel"><div class="op-card-head"><div><h3>Casos por relator</h3><p class="op-muted">Nenhum caso com Despacho do Relator ainda.</p></div></div></section>`;
+  const max = relatores.reduce((m, r) => Math.max(m, r.total), 0);
+  const num = (v, cls = '') => `<td class="n ${cls}">${v ? v.toLocaleString('pt-BR') : '<span class="julg-rel-zero">—</span>'}</td>`;
+  const linhas = relatores.map((r) => {
+    const aberto = opState.julgRelator === r.chave;
+    const casos = aberto ? `<tr class="julg-rel-det"><td colspan="7"><div class="op-table-wrap"><table class="op-tbl julg-rel-casos"><thead><tr><th>Caso</th><th>Clube</th><th>Série</th><th>Origem</th><th>Rito</th><th>Despacho</th><th>Situação</th></tr></thead><tbody>${r.itens.map((i) => `<tr data-caso="${esc(i.caso)}" title="Abrir o caso no Fluxograma"><td><strong>${esc(opCasoTitulo(i.caso))}</strong></td><td>${esc(i.clube)}</td><td>${esc(i.serie)}</td><td>${esc(i.origem)}</td><td>${i.rito === 'recurso' ? opPill('Recurso', 'orange') : '1ª instância'}</td><td>${esc(i.data || 'sem data')}</td><td>${opPill(JULG_REL_SITUACOES[i.situacao], i.situacao === 'julgado' ? 'green' : (i.situacao === 'com-relator' ? 'orange' : 'blue'))}</td></tr>`).join('')}</tbody></table></div></td></tr>` : '';
+    return `<tr class="julg-rel-linha${aberto ? ' aberta' : ''}${r.semNome ? ' sem-nome' : ''}">
+        <td><button type="button" class="julg-rel-nome" data-julg-relator="${esc(r.chave)}" aria-expanded="${aberto}" title="${aberto ? 'Fechar a lista de casos' : 'Ver os casos deste relator'}"><b>${esc(r.relator)}</b> <i aria-hidden="true">${aberto ? '▴' : '▾'}</i></button></td>
+        <td>${esc(r.turma || '—')}</td>
+        <td class="n julg-rel-total"><strong>${r.total.toLocaleString('pt-BR')}</strong><span class="julg-rel-barra"><i style="width:${max ? Math.max(4, Math.round((r.total / max) * 100)) : 0}%"></i></span></td>
+        ${num(r.comRelator)}${num(r.aguardando)}${num(r.julgados)}${num(r.recursos)}
+      </tr>${casos}`;
+  }).join('');
+  const comNome = relatores.filter((r) => !r.semNome);
+  return `<section class="op-card julg-rel"><div class="op-card-head"><div><h3>Casos por relator <span class="op-muted">${comNome.length} ${comNome.length === 1 ? 'relator' : 'relatores'}</span></h3>
+      <p class="op-muted">Todos os casos distribuídos a cada relator pelo Despacho do Relator, inclusive os já julgados. Os filtros da página não mudam esta tabela. Clique no nome para ver os casos.</p></div></div>
+      <div class="op-card-body"><div class="op-table-wrap"><table class="op-tbl julg-rel-tbl"><thead><tr><th>Relator</th><th>Turma</th><th class="n">Casos</th><th class="n">Com o relator</th><th class="n">Aguardando julgamento</th><th class="n">Julgados</th><th class="n" title="Quantos são do rito recursal">Em recurso</th></tr></thead><tbody>${linhas}</tbody></table></div>
+      <p class="julg-rel-nota">"Casos" conta cada caso uma vez por relator. As outras colunas contam as distribuições: o mesmo caso pode ter sido distribuído ao relator na 1ª instância e no recurso.</p></div></section>`;
+}
+
 async function renderJulgamentos(){
   await opLoad();
   const todos=julgamentosProntos();
@@ -734,7 +801,7 @@ async function renderJulgamentos(){
   const clubeOpts=opOptions(todos.map(j=>j.clube),opState.julgClube);
   const exportBtn=`<button type="button" class="op-btn" data-julg-export>Exportar Excel</button>`;
   const optP=(v,l)=>`<option value="${v}" ${opState.julgPendencia===v?'selected':''}>${l}</option>`;
-  document.querySelector('#julgamentos').innerHTML=`<div class="op-layout">${opHero('Julgamentos','Agenda de Julgamentos','Casos no fluxo de julgamento e o que falta em cada um: aguardando a distribuição da Presidência, definir relator, andamento com o relator, ou aguardando o julgamento (na data do acórdão/decisão). Casos já julgados saem da fila.','purple',exportBtn)}<div class="op-filter-grid"><label class="op-field wide"><span class="op-label">Busca</span><input id="julg-busca" value="${esc(opState.julgBusca)}" placeholder="Buscar caso, clube, relator, turma, objeto…"></label><label class="op-field"><span class="op-label">Pendência</span><select id="julg-pendencia">${optP('todas','Todas')}${optP('aguardando-distribuicao','Aguardando distribuição')}${optP('definir-relator','Definir relator')}${optP('com-relator','Com o relator')}${optP('aguardando-julgamento','Aguardando julgamento')}${optP('agendar-julgamento','Agendar julgamento')}</select></label><label class="op-field"><span class="op-label">Rota</span><select id="julg-rota"><option value="todas">Todas</option><option value="distribuicao" ${opState.julgRota==='distribuicao'?'selected':''}>Despacho de Distribuição</option><option value="despacho" ${opState.julgRota==='despacho'?'selected':''}>Despacho do Relator</option><option value="presidencia" ${opState.julgRota==='presidencia'?'selected':''}>Presidência</option></select></label><label class="op-field"><span class="op-label">Processo</span><select id="julg-processo"><option value="todos">Todos</option><option value="PSS" ${opState.julgProcesso==='PSS'?'selected':''}>PSS</option><option value="PSO" ${opState.julgProcesso==='PSO'?'selected':''}>PSO</option><option value="sem" ${opState.julgProcesso==='sem'?'selected':''}>Sem PSS/PSO</option></select></label><label class="op-field"><span class="op-label">Clube</span><select id="julg-clube">${clubeOpts}</select></label></div><div class="op-kpis">${opKpi('No fluxo de julgamento',todos.length,'purple')}${opKpi('Aguardando distribuição',cont('aguardando-distribuicao'))}${opKpi('Definir relator',cont('definir-relator'),cont('definir-relator')?'red':'green')}${opKpi('Com o relator',cont('com-relator'),'orange')}${opKpi('Aguardando julgamento',cont('aguardando-julgamento'),'blue')}${opKpi('Agendar julgamento',cont('agendar-julgamento'))}${opKpi('Com data marcada',nComData,'green')}</div>${breakdowns}<div class="sanc-detalhe-head"><h3>Casos no fluxo de julgamento <span class="op-muted">${detalhe.length} de ${todos.length}</span></h3>${recorteChip}</div>${tabela}</div>`;
+  document.querySelector('#julgamentos').innerHTML=`<div class="op-layout">${opHero('Julgamentos','Agenda de Julgamentos','Casos no fluxo de julgamento e o que falta em cada um: aguardando a distribuição da Presidência, definir relator, andamento com o relator, ou aguardando o julgamento (na data do acórdão/decisão). Casos já julgados saem da fila.','purple',exportBtn)}<div class="op-filter-grid"><label class="op-field wide"><span class="op-label">Busca</span><input id="julg-busca" value="${esc(opState.julgBusca)}" placeholder="Buscar caso, clube, relator, turma, objeto…"></label><label class="op-field"><span class="op-label">Pendência</span><select id="julg-pendencia">${optP('todas','Todas')}${optP('aguardando-distribuicao','Aguardando distribuição')}${optP('definir-relator','Definir relator')}${optP('com-relator','Com o relator')}${optP('aguardando-julgamento','Aguardando julgamento')}${optP('agendar-julgamento','Agendar julgamento')}</select></label><label class="op-field"><span class="op-label">Rota</span><select id="julg-rota"><option value="todas">Todas</option><option value="distribuicao" ${opState.julgRota==='distribuicao'?'selected':''}>Despacho de Distribuição</option><option value="despacho" ${opState.julgRota==='despacho'?'selected':''}>Despacho do Relator</option><option value="presidencia" ${opState.julgRota==='presidencia'?'selected':''}>Presidência</option></select></label><label class="op-field"><span class="op-label">Processo</span><select id="julg-processo"><option value="todos">Todos</option><option value="PSS" ${opState.julgProcesso==='PSS'?'selected':''}>PSS</option><option value="PSO" ${opState.julgProcesso==='PSO'?'selected':''}>PSO</option><option value="sem" ${opState.julgProcesso==='sem'?'selected':''}>Sem PSS/PSO</option></select></label><label class="op-field"><span class="op-label">Clube</span><select id="julg-clube">${clubeOpts}</select></label></div><div class="op-kpis">${opKpi('No fluxo de julgamento',todos.length,'purple')}${opKpi('Aguardando distribuição',cont('aguardando-distribuicao'))}${opKpi('Definir relator',cont('definir-relator'),cont('definir-relator')?'red':'green')}${opKpi('Com o relator',cont('com-relator'),'orange')}${opKpi('Aguardando julgamento',cont('aguardando-julgamento'),'blue')}${opKpi('Agendar julgamento',cont('agendar-julgamento'))}${opKpi('Com data marcada',nComData,'green')}</div>${breakdowns}${julgRelatoresHtml(julgCasosPorRelator())}<div class="sanc-detalhe-head"><h3>Casos no fluxo de julgamento <span class="op-muted">${detalhe.length} de ${todos.length}</span></h3>${recorteChip}</div>${tabela}</div>`;
   bindOps();
 }
 
@@ -743,9 +810,13 @@ async function exportarJulgamentosExcel(botao){
   try{
     await opLoad();
     const detalhe=julgamentosProntos().filter(julgFiltroAceita).filter(julgRecorteAceita).sort(julgOrdena);
-    if(!detalhe.length){ window.alert('Não há casos no fluxo de julgamento para exportar.'); return; }
+    const relatores=julgCasosPorRelator();
+    if(!detalhe.length && !relatores.length){ window.alert('Não há casos no fluxo de julgamento para exportar.'); return; }
     const linhas=[JULG_COLS.slice(),...detalhe.map(julgLinhaExport)];
-    const bytes=montarXlsx(linhas,'Julgamentos');
+    const n=(v)=>({n:v,inteiro:true});
+    const porRelator=[['Relator','Turma','Casos','Com o relator','Aguardando julgamento','Julgados','Em recurso'],...relatores.map(r=>[r.relator,r.turma||'',n(r.total),n(r.comRelator),n(r.aguardando),n(r.julgados),n(r.recursos)])];
+    const casosRelator=[['Relator','Turma','Caso','Clube','Série','Origem','Rito','Despacho','Situação'],...relatores.flatMap(r=>r.itens.map(i=>[r.relator,r.turma||'',opCasoTitulo(i.caso),i.clube,i.serie,i.origem,i.rito==='recurso'?'Recurso':'1ª instância',i.data,JULG_REL_SITUACOES[i.situacao]]))];
+    const bytes=montarXlsx([{nome:'Julgamentos',linhas},{nome:'Casos por relator',linhas:porRelator},{nome:'Relator caso a caso',linhas:casosRelator}]);
     baixarArquivo(bytes,`julgamentos-anresf-${new Date().toISOString().slice(0,10)}.xlsx`,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   }catch(e){ console.error('Erro ao exportar julgamentos:',e); window.alert('Não foi possível gerar o Excel. Tente novamente.'); }
   finally{ if(botao){botao.disabled=false;botao.textContent=txt;} }
@@ -763,6 +834,7 @@ function bindOps(){ document.querySelectorAll('[data-op-print]').forEach(b=>b.on
   document.querySelector('#julg-busca')?.addEventListener('input',e=>{ julgAtualizarBusca(e.target); }); document.querySelector('#julg-pendencia')?.addEventListener('change',e=>{opState.julgPendencia=e.target.value;renderJulgamentos();}); document.querySelector('#julg-rota')?.addEventListener('change',e=>{opState.julgRota=e.target.value;renderJulgamentos();}); document.querySelector('#julg-processo')?.addEventListener('change',e=>{opState.julgProcesso=e.target.value;renderJulgamentos();}); document.querySelector('#julg-clube')?.addEventListener('change',e=>{opState.julgClube=e.target.value;renderJulgamentos();});
   document.querySelectorAll('[data-julg-dim]').forEach(b=>b.onclick=()=>{const dim=b.dataset.julgDim,val=b.dataset.julgVal;const r=opState.julgRecorte;opState.julgRecorte=(r&&r.dim===dim&&r.val===val)?null:{dim,val};renderJulgamentos();});
   document.querySelector('[data-julg-clear-recorte]')?.addEventListener('click',()=>{opState.julgRecorte=null;renderJulgamentos();});
+  document.querySelectorAll('[data-julg-relator]').forEach(b=>b.onclick=()=>{const k=b.dataset.julgRelator;opState.julgRelator=opState.julgRelator===k?null:k;renderJulgamentos().then(()=>Array.from(document.querySelectorAll('[data-julg-relator]')).find(x=>x.dataset.julgRelator===k)?.focus());});
   document.querySelector('[data-julg-export]')?.addEventListener('click',e=>exportarJulgamentosExcel(e.currentTarget)); }
 
 function clearOperationalFilters(id) {
