@@ -17,7 +17,10 @@ function banco({ perfil = 'adm', semColunas = false, inexistentes = [] } = {}) {
     if (u.includes('/rest/v1/v_data_fluxograma')) return r(200, [{ etapa_banco_id: 10, caso_banco_id: 1, etapa: 'Acórdão - PSO', sancao: 'Advertência' }]);
     if (u.includes('/rest/v1/etapas?select=')) {
       log.leituras.push(u);
-      if (semColunas && u.includes('sancoes')) return r(400, { code: '42703', message: 'column etapas.sancoes does not exist' });
+      // Como o Postgres: o erro aponta a primeira coluna do select que não existe.
+      const pedidas = decodeURIComponent(u.split('select=')[1].split('&')[0]).split(',');
+      const falta = semColunas ? pedidas.find((c) => ['sancoes', 'desfecho', 'sancoes_fonte'].includes(c)) : null;
+      if (falta) return r(400, { code: '42703', message: `column etapas.${falta} does not exist` });
       return r(200, [{ id: 10, turma: 'Turma 01', responsavel: 'Ana', ...(semColunas ? {} : { sancoes: [{ tipo: 'advertencia', modalidade: 'direta', valor: null, prazo: null, situacao: 'aplicada' }], desfecho: null, sancoes_fonte: '["Advertência",null]' }) }]);
     }
     if (u.includes('/rest/v1/casos?')) return r(200, []);
@@ -56,7 +59,7 @@ test('leitura: sem as colunas no banco, o resto continua vindo', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.dados[0].turma, 'Turma 01');
   assert.equal(r.dados[0].sancoes, null);
-  assert.equal(log.leituras.length, 4, 'tenta com o status, com as colunas da cobrança, com as das sanções e depois sem elas');
+  assert.equal(log.leituras.length, 4, 'uma tentativa por coluna que falta (sancoes, desfecho, sancoes_fonte) e a que dá certo');
 });
 
 test('gravar: só administradores', async () => {
