@@ -383,17 +383,28 @@ function resumoAtualizacaoTxt(resumo) {
   return quando ? `Atualizado em ${quando}${resumo.atualizado_por ? ` por ${resumo.atualizado_por}` : ''}` : '';
 }
 
-function resumoBlocosDossie(clube, casoSelecionadoNoDossie) {
-  const rows = typeof dadosFluxograma !== 'undefined' && Array.isArray(dadosFluxograma) ? dadosFluxograma : [];
-  const fichas = resumoFichasDoClube(rows, clube);
-  if (!fichas.length) return '';
-  const ficha = fichas.find((f) => f.caso === casoSelecionadoNoDossie) || fichas[0];
-  const historico = resumoHistoricoClube(rows.filter((r) => String(r.clube || 'Sem clube') === String(clube)));
+// Cartão "Resumo do caso" de uma ficha, com os botões de escrever e de gerar o PDF.
+function resumoCartaoCasoDossie(ficha) {
   const texto = ficha.resumo
     ? RESUMO_TOPICOS.filter((t) => ficha.resumo[t.chave]).map((t) => `<div class="rsm-topico"><h4>${esc(t.rotulo)}</h4>${t.lista
       ? `<ul>${resumoItens(ficha.resumo[t.chave]).map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`
       : `<p>${esc(ficha.resumo[t.chave])}</p>`}</div>`).join('')
     : '<div class="op-empty">Este caso ainda não tem resumo escrito. A ficha e o PDF já trazem os dados do sistema.</div>';
+  return `<section class="op-card rsm-card">
+      <div class="op-card-head"><div><h3>Resumo do caso · ${esc(opCasoTitulo(ficha.caso))}</h3><p class="op-muted">${esc(resumoAtualizacaoTxt(ficha.resumo) || 'Texto para encaminhar aos Diretores')}</p></div>
+        <div class="rsm-acoes"><button type="button" class="op-btn" data-resumo-editar="${esc(ficha.caso)}">${ficha.resumo ? 'Editar resumo' : 'Escrever resumo'}</button><button type="button" class="op-btn rsm-btn-pdf" data-resumo-abrir="${esc(ficha.caso)}">Ver e gerar PDF</button></div></div>
+      <div class="op-card-body rsm-texto">${texto}</div>
+    </section>`;
+}
+
+// Com um caso escolhido no Dossiê, o resumo dele; com "Todos os casos", o
+// resumo de cada caso do clube. O histórico de decisões é sempre o do clube.
+function resumoBlocosDossie(clube, casoSelecionadoNoDossie) {
+  const rows = typeof dadosFluxograma !== 'undefined' && Array.isArray(dadosFluxograma) ? dadosFluxograma : [];
+  const fichas = resumoFichasDoClube(rows, clube);
+  if (!fichas.length) return '';
+  const mostradas = casoSelecionadoNoDossie === 'todos' ? fichas : [fichas.find((f) => f.caso === casoSelecionadoNoDossie) || fichas[0]];
+  const historico = resumoHistoricoClube(rows.filter((r) => String(r.clube || 'Sem clube') === String(clube)));
   const semResumo = fichas.filter((f) => !f.resumo).length;
   const linhas = historico.map((a) => `<tr>
       <td class="rsm-nw">${esc(a.data || 'sem data')}</td>
@@ -404,11 +415,7 @@ function resumoBlocosDossie(clube, casoSelecionadoNoDossie) {
       <td>${esc(a.resultado)}</td>
       <td>${a.doc ? `<a class="op-doc" href="${esc(a.doc)}" target="_blank" rel="noopener">Documento</a>` : '—'}</td>
     </tr>`).join('');
-  return `<section class="op-card rsm-card">
-      <div class="op-card-head"><div><h3>Resumo do caso · ${esc(opCasoTitulo(ficha.caso))}</h3><p class="op-muted">${esc(resumoAtualizacaoTxt(ficha.resumo) || 'Texto para encaminhar aos Diretores')}</p></div>
-        <div class="rsm-acoes"><button type="button" class="op-btn" data-resumo-editar="${esc(ficha.caso)}">${ficha.resumo ? 'Editar resumo' : 'Escrever resumo'}</button><button type="button" class="op-btn rsm-btn-pdf" data-resumo-abrir="${esc(ficha.caso)}">Ver e gerar PDF</button></div></div>
-      <div class="op-card-body rsm-texto">${texto}</div>
-    </section>
+  return `${mostradas.map(resumoCartaoCasoDossie).join('\n    ')}
     <section class="op-card rsm-card">
       <div class="op-card-head"><div><h3>Histórico de decisões do clube</h3><p class="op-muted">${historico.length} ${historico.length === 1 ? 'ato' : 'atos'} em ${fichas.length} ${fichas.length === 1 ? 'caso' : 'casos'}${semResumo ? ` · ${semResumo} sem resumo escrito` : ''}</p></div>
         <div class="rsm-acoes"><button type="button" class="op-btn rsm-btn-pdf" data-resumo-clube="${esc(clube)}">PDF do clube</button></div></div>
