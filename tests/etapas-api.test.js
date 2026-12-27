@@ -106,7 +106,10 @@ function simularColunasCobranca({ temColunas }) {
     if (u.includes('/auth/v1/user')) return responder(200, { id: 'u1' });
     if (u.includes('/rest/v1/v_data_fluxograma')) return responder(200, [{ etapa_banco_id: 10, caso_banco_id: 1, etapa: 'Acórdão - PSO', prazoFinal: '15/10/2026' }]);
     if (u.includes('/rest/v1/etapas?select=')) {
-      if (!temColunas && /sancao_prazos|certificacao_categorias/.test(u)) return responder(400, { code: '42703', message: 'column etapas.sancao_prazos does not exist' });
+      // Como o Postgres: o erro aponta a primeira coluna do select que não existe.
+      const pedidas = decodeURIComponent(u.split('select=')[1].split('&')[0]).split(',');
+      const falta = temColunas ? null : pedidas.find((c) => ['sancao_prazos', 'certificacao_categorias', 'sancao_status'].includes(c));
+      if (falta) return responder(400, { code: '42703', message: `column etapas.${falta} does not exist` });
       return responder(200, [{ id: 10, turma: null, responsavel: null, sancao_detalhe: { empregados: 'Transferban prospectivo' }, ...(temColunas ? { sancao_prazos: { empregados: '2026-11-13' }, certificacao_categorias: null } : {}) }]);
     }
     if (u.includes('/rest/v1/casos?')) return responder(200, []);
@@ -183,4 +186,49 @@ test('status da sanção (sancao_status): grava só os status conhecidos; sem a 
   const sem = await chamar('POST', { acao: 'editar', id: 10, sancao: 'Transferban prospectivo', sancao_status: { empregados: 'regularizada' } });
   assert.equal(sem.status, 200);
   assert.equal(sem.headers['X-Sancao-Status'], 'ignorado');
+});
+
+// ---- cada coluna opcional é lida por si ----
+
+test('leitura: faltar uma coluna antiga (sanções estruturadas) não esconde o "Regularizar até" e o status que existem', async () => {
+  const existentes = { id: 10, turma: null, responsavel: null, sancao_detalhe: { omissao: 'Multa R$ 50.000,00' }, arrecadacao: null, data_envio: null, sancao_prazos: { omissao: '2026-12-18' }, certificacao_categorias: null, sancao_status: { omissao: 'em_prazo' } };
+  const selects = [];
+  global.fetch = async (url) => {
+    const u = String(url);
+    const responder = (status, dados) => ({ ok: status < 400, status, json: async () => dados });
+    if (u.includes('/auth/v1/user')) return responder(200, { id: 'u1' });
+    if (u.includes('/rest/v1/v_data_fluxograma')) return responder(200, [{ etapa_banco_id: 10, caso_banco_id: 1, etapa: 'Acórdão - PSO' }]);
+    if (u.includes('/rest/v1/casos?')) return responder(200, []);
+    if (u.includes('/rest/v1/etapas?select=')) {
+      const pedidas = decodeURIComponent(u.split('select=')[1].split('&')[0]).split(',');
+      selects.push(pedidas);
+      const falta = pedidas.find((c) => !(c in existentes));
+      if (falta) return responder(400, { code: '42703', message: `column etapas.${falta} does not exist` });
+      return responder(200, [Object.fromEntries(pedidas.map((c) => [c, existentes[c]]))]);
+    }
+    return responder(404, null);
+  };
+  const lista = await chamar('GET');
+  assert.equal(lista.status, 200);
+  assert.deepEqual(lista.dados[0].sancaoPrazos, { omissao: '2026-12-18' }, 'a data salva volta');
+  assert.deepEqual(lista.dados[0].sancaoStatus, { omissao: 'em_prazo' });
+  assert.deepEqual(lista.dados[0].sancaoDetalhe, { omissao: 'Multa R$ 50.000,00' });
+  assert.equal(lista.headers['X-Colunas-Ausentes'], 'sancoes,desfecho,sancoes_fonte', 'só o que falta de verdade');
+  assert.equal(selects.length, 4);
+});
+
+test('leitura: erro que não aponta coluna não vira aviso de coluna faltando', async () => {
+  global.fetch = async (url) => {
+    const u = String(url);
+    const responder = (status, dados) => ({ ok: status < 400, status, json: async () => dados });
+    if (u.includes('/auth/v1/user')) return responder(200, { id: 'u1' });
+    if (u.includes('/rest/v1/v_data_fluxograma')) return responder(200, [{ etapa_banco_id: 10, caso_banco_id: 1, etapa: 'Acórdão - PSO', turma: 'Turma 01' }]);
+    if (u.includes('/rest/v1/casos?')) return responder(200, []);
+    if (u.includes('/rest/v1/etapas?select=')) return u.includes('sancao_detalhe') ? responder(503, { message: 'upstream connect error' }) : responder(200, [{ id: 10, turma: 'Turma 02', responsavel: 'Ana' }]);
+    return responder(404, null);
+  };
+  const lista = await chamar('GET');
+  assert.equal(lista.status, 200);
+  assert.equal(lista.dados[0].turma, 'Turma 02');
+  assert.equal(lista.headers['X-Colunas-Ausentes'], undefined);
 });

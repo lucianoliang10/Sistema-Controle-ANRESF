@@ -61,36 +61,34 @@ async function buscarCamposEtapas(supabaseUrl, headers, dadosFluxograma) {
       headers,
     });
     const dados = await resposta.json().catch(() => null);
-    return resposta.ok && Array.isArray(dados) ? dados : null;
+    return resposta.ok && Array.isArray(dados) ? { dados } : { erro: dados };
   };
-  // sancao_detalhe (sanção por categoria), arrecadacao, data_envio e as
-  // sanções estruturadas (sancoes, desfecho, sancoes_fonte) são colunas novas:
-  // enquanto não existirem no banco, busca sem elas para não perder turma e
-  // responsável.
-  // sancao_prazos ("Regularizar até" por linha) e certificacao_categorias
-  // (categorias das Certificações) também.
-  // sancao_status (status de cada linha, dado à mão) é a mais nova.
-  const tentativas = [
-    'id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio,sancoes,desfecho,sancoes_fonte,sancao_prazos,certificacao_categorias,sancao_status',
-    'id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio,sancoes,desfecho,sancoes_fonte,sancao_prazos,certificacao_categorias',
-    'id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio,sancoes,desfecho,sancoes_fonte',
-    'id,turma,responsavel,sancao_detalhe,arrecadacao,data_envio',
-    'id,turma,responsavel,sancao_detalhe,arrecadacao',
-    'id,turma,responsavel,sancao_detalhe',
-    'id,turma,responsavel',
-  ];
+  // As colunas de COLUNAS_OPCIONAIS_LEITURA foram criadas aos poucos, cada
+  // grupo com o seu comando SQL, e um banco pode ter umas e não outras. Então
+  // cada coluna é tratada por si: pede todas; se o banco responder que uma não
+  // existe, tira SÓ essa e pede de novo. Assim a falta de uma coluna antiga
+  // (as sanções estruturadas, por exemplo) não esconde as que existem.
+  let colunas = ['id', 'turma', 'responsavel', ...COLUNAS_OPCIONAIS_LEITURA];
+  const ausentes = [];
   let dados = null;
-  let lidas = '';
-  for (const campos of tentativas) {
-    dados = await buscar(campos);
-    if (dados) { lidas = campos; break; }
+  for (let i = 0; i <= COLUNAS_OPCIONAIS_LEITURA.length && !dados; i += 1) {
+    const r = await buscar(colunas.join(','));
+    if (r.dados) { dados = r.dados; break; }
+    const texto = JSON.stringify(r.erro || '');
+    const falta = colunas.find((c) => COLUNAS_OPCIONAIS_LEITURA.includes(c) && new RegExp(`(^|[^a-z_])${c}([^a-z_]|$)`).test(texto));
+    if (!falta) break; // erro de outro tipo: não dá para saber o que falta
+    ausentes.push(falta);
+    colunas = colunas.filter((c) => c !== falta);
   }
-
-  if (!dados) return new Map();
-
-  // Colunas das sanções do caso que não vieram: o site avisa que a data e o
-  // status ainda não podem ser salvos.
-  const ausentes = COLUNAS_SANCOES_DO_CASO.filter((c) => !lidas.split(',').includes(c));
+  // Erro que não aponta coluna (rede, permissão...): fica com o mínimo, sem
+  // afirmar que alguma coluna falta.
+  let incerto = false;
+  if (!dados) {
+    const minimo = await buscar('id,turma,responsavel');
+    if (!minimo.dados) return new Map();
+    dados = minimo.dados;
+    incerto = true;
+  }
 
   const mapa = new Map(dados.map((etapa) => [String(etapa.id), {
     turma: etapa.turma ?? null,
@@ -105,10 +103,12 @@ async function buscarCamposEtapas(supabaseUrl, headers, dadosFluxograma) {
     certificacaoCategorias: Array.isArray(etapa.certificacao_categorias) ? etapa.certificacao_categorias : null,
     sancaoStatus: etapa.sancao_status ?? null,
   }]));
-  mapa.colunasAusentes = ausentes;
+  // Colunas que o banco confirmou que não existem: o site avisa quando são as
+  // das sanções do caso (a data e o status não podem ser salvos).
+  mapa.colunasAusentes = incerto ? [] : ausentes;
   return mapa;
 }
-const COLUNAS_SANCOES_DO_CASO = ['sancao_prazos', 'certificacao_categorias', 'sancao_status'];
+const COLUNAS_OPCIONAIS_LEITURA = ['sancao_detalhe', 'arrecadacao', 'data_envio', 'sancoes', 'desfecho', 'sancoes_fonte', 'sancao_prazos', 'certificacao_categorias', 'sancao_status'];
 
 // ---- Data de envio (coluna etapas.data_envio) ----
 // Dia em que a etapa foi de fato enviada/concluída. A "data da etapa" marca o
