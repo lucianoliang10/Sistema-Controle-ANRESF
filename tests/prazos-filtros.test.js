@@ -18,6 +18,7 @@ const contexto = {
 };
 
 vm.createContext(contexto);
+vm.runInContext(fs.readFileSync('js/pendencias-nucleo.js', 'utf8'), contexto);
 vm.runInContext(fs.readFileSync('js/panels/pendencias.js', 'utf8'), contexto);
 // `const` declaradas no arquivo não viram propriedades do contexto; lê-las por expressão.
 const g = (expressao) => vm.runInContext(expressao, contexto);

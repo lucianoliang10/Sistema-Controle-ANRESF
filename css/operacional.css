@@ -128,3 +128,9 @@
 #julgamentos .julg-rel-casos{background:#fff;border-radius:12px;font-size:12.5px}
 #julgamentos .julg-rel-casos tr[data-caso]{cursor:pointer}
 #julgamentos .julg-rel-nota{margin:12px 0 0;font-size:12px;color:var(--dim);line-height:1.5}
+/* Julgamentos: pendências de cada caso (definição única) */
+#julgamentos .julg-pend{min-width:132px}
+#julgamentos .julg-pend small{color:var(--dim);font-weight:600;margin-left:4px;white-space:nowrap}
+#julgamentos .julg-pend small:last-child{display:block;margin:4px 0 0}
+#julgamentos .julg-pend small.julg-vencida{color:var(--red);font-weight:700}
+#julgamentos .julg-pend-nota{margin:0 0 10px}

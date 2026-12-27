@@ -15,6 +15,7 @@ const contexto = {
   compararCaso: (a, b) => String(a).localeCompare(String(b), 'pt-BR', { numeric: true, sensitivity: 'base' }),
 };
 vm.createContext(contexto);
+vm.runInContext(fs.readFileSync('js/pendencias-nucleo.js', 'utf8'), contexto);
 vm.runInContext(fs.readFileSync('js/panels/macro.js', 'utf8'), contexto);
 const c = contexto;
 const ms = (d) => { const [dd, mm, aa] = d.split('/'); return Date.UTC(+aa, +mm - 1, +dd); };

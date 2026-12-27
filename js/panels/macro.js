@@ -62,12 +62,14 @@ function macroEtapaAtual(rows) {
   return ordenadas.find((row) => !isFinalizada(row)) || ordenadas[ordenadas.length - 1] || {};
 }
 
-function macroPendencia(statusEtapa) {
-  const status = normStatus(statusEtapa);
-  if (status.includes('clube')) return 'Clube';
-  if (status.includes('anresf')) return 'ANRESF';
-  if (status.includes('finalizado')) return 'Sem pendência';
-  return 'Verificar';
+// Pendência do caso, pela definição única (js/pendencias-nucleo.js):
+//   * com pendências: com quem estão ('ANRESF', 'Clube' ou 'ANRESF e Clube');
+//   * sem nenhuma e caso finalizado: 'Sem pendência';
+//   * sem nenhuma e caso ainda aberto: 'Verificar' (ninguém está com o caso).
+// `doCaso` é o item de pendenciasPorCaso() daquele caso, ou undefined.
+function macroPendencia(doCaso, statusCasoAtual) {
+  if (doCaso && doCaso.total) return doCaso.com;
+  return normStatus(statusCasoAtual).includes('finalizado') ? 'Sem pendência' : 'Verificar';
 }
 
 function macroDataInicial(rows) {
@@ -78,22 +80,11 @@ function macroDataInicial(rows) {
   return datas[0] || '';
 }
 
-function macroProximoPrazo(rows) {
-  // Só etapas EM ABERTO têm "próximo prazo". Um caso finalizado (ou com todas
-  // as etapas com prazo já cumpridas) não tem prazo em aberto — não devemos
-  // cair no prazo de uma etapa já finalizada, senão a coluna "Dias" mostra um
-  // caso concluído como vencido.
-  const abertas = rows.filter((row) => !isFinalizada(row) && row.prazoFinal);
-  const ordenadas = abertas.sort((a, b) => macroDataMs(a.prazoFinal) - macroDataMs(b.prazoFinal));
-  return ordenadas[0]?.prazoFinal || '';
-}
-
-function macroDiasAte(dataPrazo) {
-  const prazo = macroDataMs(dataPrazo);
-  if (!prazo) return null;
-  const hoje = new Date();
-  hoje.setHours(0, 0, 0, 0);
-  return Math.ceil((prazo - hoje.getTime()) / 86400000);
+// Próximo prazo do caso: o mais próximo entre as PENDÊNCIAS dele (etapas
+// pendentes e tarefas abertas). Etapa futura ("Aguardando etapa anterior") e
+// etapa finalizada não têm prazo em aberto.
+function macroProximoPrazo(doCaso) {
+  return doCaso && doCaso.proximoPrazo ? pendBr(doCaso.proximoPrazo) : '';
 }
 
 // Decisão sancionadora (acórdão, Plenário, decisão da Presidência com sanção).
@@ -133,19 +124,18 @@ function macroParteCaso(rows, clube, origem) {
 }
 
 function macroComputeCaseMetrics() {
+  // Pendências de todos os casos, uma vez só, pela definição única.
+  const porCaso = pendenciasPorCaso(pendencias());
   return Array.from(groupBy(dadosFluxograma, macroCasoId).entries())
     .map(([caso, rows]) => {
       const ordenadas = [...rows].sort(stageSort);
       const atual = macroEtapaAtual(ordenadas);
       const status = macroStatusCaso(ordenadas);
-      // Cobrança das sanções (multa ou medida em prazo ou vencida): o
-      // vencimento conta como prazo do caso, pendente com o clube.
-      const cobranca = typeof cbPrazoDoCaso === 'function' ? cbPrazoDoCaso(caso) : null;
-      const prazoEtapas = macroProximoPrazo(ordenadas);
-      const prazo = cobranca && cobranca.vencimento && (!prazoEtapas || macroDataMs(cobranca.vencimento) < macroDataMs(prazoEtapas)) ? cobranca.vencimento : prazoEtapas;
-      const dias = macroDiasAte(prazo);
-      const pendenciaEtapas = macroPendencia(atual.statusEtapa || status);
-      const pendencia = cobranca && prazo === cobranca.vencimento ? 'Clube' : pendenciaEtapas;
+      const doCaso = porCaso.get(String(caso));
+      const itens = doCaso ? doCaso.itens : [];
+      const prazo = macroProximoPrazo(doCaso);
+      const dias = doCaso && doCaso.dias !== null ? doCaso.dias : null;
+      const pendencia = macroPendencia(doCaso, status);
       const dataInicial = macroDataInicial(ordenadas);
       const sancao = macroSancao(ordenadas, status);
       const observacaoCaso = macroObservacaoCaso(ordenadas);
@@ -162,6 +152,11 @@ function macroComputeCaseMetrics() {
         status,
         etapaAtual: macroValor(atual.etapa),
         pendencia,
+        // Quantas pendências o caso tem, por quem e quantas vencidas.
+        pendencias: itens.length,
+        pendenciasAnresf: itens.filter((p) => p.com === 'ANRESF').length,
+        pendenciasClube: itens.filter((p) => p.com === 'Clube').length,
+        vencidas: doCaso ? doCaso.vencidas : 0,
         dataInicial: macroValor(dataInicial),
         dataInicialSort: macroDataMs(dataInicial),
         proximoPrazo: macroValor(prazo),
@@ -180,11 +175,11 @@ function macroFiltroAceita(caso) {
   if (macroFiltro === 'julgado') return normStatus(caso.status) === 'julgado';
   if (macroFiltro === 'recurso') return normStatus(caso.status) === 'em-fase-de-recurso';
   if (macroFiltro === 'finalizado') return normStatus(caso.status).includes('finalizado');
-  if (macroFiltro === 'anresf') return caso.pendencia === 'ANRESF';
-  if (macroFiltro === 'clube') return caso.pendencia === 'Clube';
-  if (macroFiltro === 'pendente') return caso.pendencia === 'Pendente';
+  if (macroFiltro === 'anresf') return caso.pendenciasAnresf > 0;
+  if (macroFiltro === 'clube') return caso.pendenciasClube > 0;
+  if (macroFiltro === 'verificar') return caso.pendencia === 'Verificar';
   if (macroFiltro === 'sancao') return caso.sancao && caso.sancao !== '—';
-  if (macroFiltro === 'vencido') return Number.isFinite(caso.dias) && caso.dias < 0;
+  if (macroFiltro === 'vencido') return caso.vencidas > 0;
   return true;
 }
 
@@ -282,10 +277,15 @@ function renderMacroKpis(casos) {
   const julgados = casos.filter((caso) => normStatus(caso.status) === 'julgado').length;
   const emRecurso = casos.filter((caso) => normStatus(caso.status) === 'em-fase-de-recurso').length;
   const finalizados = casos.filter((caso) => normStatus(caso.status).includes('finalizado')).length;
-  const anresf = casos.filter((caso) => caso.pendencia === 'ANRESF').length;
-  const clube = casos.filter((caso) => caso.pendencia === 'Clube').length;
-  const vencidos = casos.filter((caso) => Number.isFinite(caso.dias) && caso.dias < 0).length;
+  // Pendências: sempre os dois números, casos primeiro (a tela é por caso).
+  // O total geral fica na faixa acima dos cartões (pendFaixaTotaisHtml).
+  const soma = (campo) => casos.reduce((s, caso) => s + (caso[campo] || 0), 0);
+  const anresf = casos.filter((caso) => caso.pendenciasAnresf > 0).length;
+  const clube = casos.filter((caso) => caso.pendenciasClube > 0).length;
+  const vencidos = casos.filter((caso) => caso.vencidas > 0).length;
+  const verificar = casos.filter((caso) => caso.pendencia === 'Verificar').length;
   const sancoes = casos.filter((caso) => caso.sancao && caso.sancao !== '—').length;
+  const itens = (n, um = 'pendência', varios = 'pendências') => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
 
   return `
     <div class="kpis">
@@ -294,9 +294,10 @@ function renderMacroKpis(casos) {
       ${macroKpiCard('Julgados', julgados, 'julgado', 'purple', 'Julgados e ainda não encerrados')}
       ${macroKpiCard('Em recurso', emRecurso, 'recurso', 'orange', 'Em fase de recurso')}
       ${macroKpiCard('Finalizados', finalizados, 'finalizado', 'green', 'Sem etapas abertas')}
-      ${macroKpiCard('Pendência ANRESF', anresf, 'anresf', 'purple', 'Responsável atual')}
-      ${macroKpiCard('Pendência Clube', clube, 'clube', 'orange', 'Aguardando clube')}
-      ${macroKpiCard('Prazos vencidos', vencidos, 'vencido', 'red', 'Em aberto e em atraso')}
+      ${macroKpiCard('Pendência ANRESF', anresf, 'anresf', 'purple', `casos · ${itens(soma('pendenciasAnresf'))}`)}
+      ${macroKpiCard('Pendência Clube', clube, 'clube', 'orange', `casos · ${itens(soma('pendenciasClube'))}`)}
+      ${macroKpiCard('Prazos vencidos', vencidos, 'vencido', 'red', `casos · ${itens(soma('vencidas'), 'pendência vencida', 'pendências vencidas')}`)}
+      ${verificar ? macroKpiCard('Verificar', verificar, 'verificar', 'neutral', 'Casos abertos sem nenhuma pendência') : ''}
       ${macroKpiCard('Casos com sanção', sancoes, 'sancao', 'red', 'Sanção registrada')}
     </div>
   `;
@@ -311,12 +312,14 @@ function macroStatusPill(status) {
   return `<span class="pill neutral">${esc(macroValor(status, 'Sem status'))}</span>`;
 }
 
-function macroPendenciaPill(pendencia) {
-  if (pendencia === 'ANRESF') return '<span class="pill purple">ANRESF</span>';
-  if (pendencia === 'Clube') return '<span class="pill orange">Clube</span>';
-  if (pendencia === 'Pendente') return '<span class="pill gold">Pendente</span>';
+// `n`: quantas pendências o caso tem (aparece ao lado, a partir de duas).
+function macroPendenciaPill(pendencia, n = 0) {
+  const quantas = n > 1 ? ` <small class="pend-n" title="${n} pendências neste caso">${n}</small>` : '';
+  if (pendencia === 'ANRESF') return `<span class="pill purple">ANRESF</span>${quantas}`;
+  if (pendencia === 'Clube') return `<span class="pill orange">Clube</span>${quantas}`;
+  if (pendencia === 'ANRESF e Clube') return `<span class="pill purple">ANRESF</span> <span class="pill orange">Clube</span>${quantas}`;
   if (pendencia === 'Sem pendência') return '<span class="pill green">Sem pendência</span>';
-  return '<span class="pill neutral">Verificar</span>';
+  return '<span class="pill neutral" title="Caso aberto sem etapa pendente nem tarefa aberta">Verificar</span>';
 }
 
 function macroDiasCell(dias, finalizado) {
@@ -403,7 +406,7 @@ function renderMacroTable(casos, todosCasos) {
       <td>${esc(caso.origem)}</td>
       <td>${macroStatusPill(caso.status)}</td>
       <td>${esc(caso.etapaAtual)}</td>
-      <td>${macroPendenciaPill(caso.pendencia)}</td>
+      <td>${macroPendenciaPill(caso.pendencia, caso.pendencias)}</td>
       <td>${esc(caso.sancao)}</td>
       <td>${esc(caso.observacaoCaso)}</td>
     </tr>
@@ -505,7 +508,6 @@ async function carregarDadosMacroSeNecessario() {
 }
 
 async function renderMacro() {
-  if (typeof cbCarregar === 'function') await cbCarregar();
   const panel = document.querySelector('#macro');
   if (!panel) return;
 
@@ -517,6 +519,7 @@ async function renderMacro() {
   panel.innerHTML = `
     <div class="macro-layout">
       ${renderMacroHero()}
+      ${pendFaixaTotaisHtml(pendencias(), { primeiro: 'casos' })}
       ${renderMacroKpis(casos)}
       ${renderMacroTable(filtrados, casos)}
       ${renderMacroBars(filtrados)}

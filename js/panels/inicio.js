@@ -34,14 +34,6 @@ function pendenciaDoUsuario(responsavel) {
   return (nome && alvo === nome) || (email && alvo === email) || (local && alvo === local);
 }
 
-function inicioGrupoUrgencia(dataFinalIso) {
-  const dias = tarefaDiasRestantes(dataFinalIso);
-  if (!Number.isFinite(dias)) return 'no-date';
-  if (dias < 0) return 'overdue';
-  if (dias === 0) return 'today';
-  return 'upcoming';
-}
-
 function inicioDiasLabel(dias) {
   if (!Number.isFinite(dias)) return 'Sem prazo';
   if (dias < 0) return `${Math.abs(dias)}d em atraso`;
@@ -49,8 +41,8 @@ function inicioDiasLabel(dias) {
   return `Faltam ${dias}d`;
 }
 
-// Junta tarefas em aberto + etapas "Pendente ANRESF" num formato único,
-// a partir dos registros do motor (que já trazem série, processo, janela…).
+// As pendências (js/pendencias-nucleo.js) no formato da tela, a partir dos
+// registros de js/panels/pendencias.js (que já trazem série, processo, janela…).
 function pendenciasTodas() {
   const registros = (typeof tarefasCriticas === 'function' ? tarefasCriticas() : [])
     .concat(typeof etapasCriticas === 'function' ? etapasCriticas() : []);
@@ -112,19 +104,30 @@ function agruparPendencias(lista) {
   return grupos;
 }
 
-function inicioRenderHero(total) {
+// Totais de uma lista da tela, com os dois números (pendências e casos).
+function inicioResumo(lista) {
+  const casos = (l) => new Set(l.map((p) => String(p.numero))).size;
+  const vencidas = lista.filter((p) => p.grupo === 'overdue');
+  return { pendencias: lista.length, casos: casos(lista), vencidas: vencidas.length, casosVencidos: casos(vencidas) };
+}
+
+// `lista`: o que está na tela (perfil e filtros); `total`: quantas pendências a
+// equipe toda tem. Os totais da equipe ficam na faixa logo abaixo; a saudação
+// só repete números quando a lista da tela é um recorte.
+function inicioRenderHero(lista, total = lista.length) {
   const gestor = typeof ehGestorOuAdmin === 'function' && ehGestorOuAdmin();
   const nome = (typeof nomeAtual === 'function' && nomeAtual()) || 'usuário';
   const papel = typeof perfilLabel === 'function' ? perfilLabel() : 'Analista';
   const saudacao = gestor
     ? 'Estas são todas as pendências em aberto da equipe.'
     : 'Estas são as suas pendências em aberto.';
+  const resumo = inicioResumo(lista);
   return `
     <section class="inicio-hero">
       <div>
         <p class="inicio-eyebrow">Painel inicial · ${esc(papel)}</p>
         <h2 class="inicio-title">Olá, ${esc(nome)}</h2>
-        <p class="inicio-lead">${esc(saudacao)} <strong>${total}</strong> ${total === 1 ? 'pendência' : 'pendências'} no total.</p>
+        <p class="inicio-lead">${esc(saudacao)}${lista.length === total ? '' : ` Na lista abaixo: <strong>${esc(pendTextoTotal(resumo))}</strong>${resumo.pendencias ? `, ${esc(pendTextoVencidas(resumo))}` : ''}.`}</p>
       </div>
     </section>
   `;
@@ -395,7 +398,8 @@ async function renderInicio() {
   const lista = inicioVista === 'colunas' && visiveis.length ? inicioTabelaHtml(visiveis, gestor) : inicioRenderGrupos(grupos);
   panel.innerHTML = `
     <div class="inicio-layout">
-      ${inicioRenderHero(visiveis.length)}
+      ${inicioRenderHero(visiveis, todas.length)}
+      ${pendFaixaTotaisHtml(pendencias())}
       ${inicioRenderKpis(gruposKpi)}
       ${inicioRenderFiltro(doPerfil, visiveis.length)}
       ${inicioBarraVista(visiveis.length)}
