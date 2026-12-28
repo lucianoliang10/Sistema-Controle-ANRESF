@@ -13,8 +13,19 @@
 // VENCIDA é a pendência com prazo anterior a hoje (o "Prazo final" da etapa, a
 // "data final" da tarefa). Sem prazo não vence.
 //
-// COM QUEM ESTÁ: a etapa diz pelo status (ANRESF ou Clube); a tarefa, pelo
-// responsável ("Clube" → Clube; qualquer outro → ANRESF).
+// COM QUEM ESTÁ cada pendência (campo `dono`):
+//   * etapa "Pendente Clube": Clube;
+//   * etapa "Pendente ANRESF": pelo tipo do ato (pendTipoAto): Presidência,
+//     Relator, Turma, Plenário, Comissão Especial ou, no resto, UT;
+//   * tarefa com responsável "Clube": Clube;
+//   * tarefa aberta numa etapa JÁ FINALIZADA que abre prazo para o clube (Auto de
+//     Infração, Denúncia, Intimação: defesa; Acórdão, Decisão da Presidência,
+//     Ordem de Cumprimento, Plenário: cumprir ou recorrer): Clube enquanto o
+//     prazo corre; vencido o prazo (ou sem prazo), UT;
+//   * qualquer outra tarefa: UT.
+// O campo `com` resume em dois lados: 'Clube' ou 'ANRESF' (todo o resto).
+//
+// COM QUEM ESTÁ O CASO e o PRÓXIMO PRAZO dele: pendSituacoes(), mais abaixo.
 //
 // Os totais saem sempre em dois números, de pendências e de casos
 // (pendenciasResumo), e as telas mostram os dois.
@@ -38,9 +49,39 @@ function pendTarefaAberta(tarefa) {
   return !!tarefa && normStatus(tarefa.status_tarefa) !== 'concluida';
 }
 
-// Com quem está a tarefa, pelo responsável.
-function pendComDaTarefa(tarefa) {
-  return normStatus(tarefa && tarefa.responsavel).includes('clube') ? 'Clube' : 'ANRESF';
+// Quem pratica o ato, pelo nome da etapa.
+function pendTipoAto(nomeEtapa) {
+  const n = normStatus(nomeEtapa);
+  if (n.includes('comissao-especial')) return 'Comissão Especial';
+  if (n.includes('plenario')) return 'Plenário';
+  if (n.includes('despacho') && n.includes('relator')) return 'Relator';
+  if (n.includes('distribui') || n.includes('decisao-da-presidencia') || n.includes('admissao-de-recurso') || n.includes('indeferimento')) return 'Presidência';
+  if (n.includes('acordao')) return 'Turma';
+  return 'UT';
+}
+
+// O ato abre prazo para o clube? 'defesa' (Auto de Infração, Denúncia,
+// Intimação), 'decisao' (cumprir ou recorrer da decisão) ou ''.
+function pendPrazoDoClube(nomeEtapa) {
+  const n = normStatus(nomeEtapa);
+  if (n.includes('auto-de-infra') || n === 'denuncia' || n.includes('intima')) return 'defesa';
+  if (n.includes('acordao') || n.includes('decisao-da-presidencia') || n.includes('ordem-de-cumprimento') || n.includes('plenario')) return 'decisao';
+  return '';
+}
+
+// Tarefa que marca um prazo do clube: está numa etapa já finalizada que abre
+// prazo para ele. Devolve 'defesa', 'decisao' ou ''. `row` é a etapa da
+// tarefa (null quando ela não está na lista: vale o que a tarefa traz).
+function pendTarefaDoClube(tarefa, row) {
+  const nome = row ? row.etapa : (tarefa && tarefa.nome_etapa);
+  const status = row ? row.statusEtapa : (tarefa && tarefa.status_etapa);
+  return normStatus(status) === 'finalizado' ? pendPrazoDoClube(nome) : '';
+}
+
+// Com quem está a tarefa (ver o cabeçalho do arquivo).
+function pendDonoDaTarefa(tarefa, row, prazo, vencida) {
+  if (normStatus(tarefa && tarefa.responsavel).includes('clube')) return 'Clube';
+  return pendTarefaDoClube(tarefa, row) && prazo && !vencida ? 'Clube' : 'UT';
 }
 
 // "dd/mm/aaaa" ou "aaaa-mm-dd" → "aaaa-mm-dd" ('' se não for data).
@@ -70,9 +111,13 @@ function pendCasoDaEtapa(row) {
 }
 
 // Todas as pendências, uma por etapa pendente e uma por tarefa aberta:
-// { chave, tipo: 'Etapa'|'Tarefa', caso, etapaId, tarefaId, com, responsavel,
-//   prazo ('aaaa-mm-dd' ou ''), dias, vencida, situacao, row, tarefa }
-// situacao: 'vencida' | 'hoje' | 'a-vencer' | 'sem-prazo'.
+// { chave, tipo: 'Etapa'|'Tarefa', caso, etapaId, tarefaId, dono, com,
+//   prazoDoClube, responsavel, prazo ('aaaa-mm-dd' ou ''), dias, vencida,
+//   situacao, row, tarefa }
+// dono: 'UT' | 'Clube' | 'Relator' | 'Turma' | 'Presidência' | 'Plenário' |
+// 'Comissão Especial'; com: 'Clube' ou 'ANRESF'; prazoDoClube: 'defesa' |
+// 'decisao' | '' (só em tarefa); situacao: 'vencida' | 'hoje' | 'a-vencer' |
+// 'sem-prazo'.
 function pendencias({ etapas, tarefas, hojeIso } = {}) {
   const linhas = Array.isArray(etapas) ? etapas : (typeof dadosFluxograma !== 'undefined' && Array.isArray(dadosFluxograma) ? dadosFluxograma : []);
   const lista = Array.isArray(tarefas) ? tarefas : (typeof dadosTarefas !== 'undefined' && Array.isArray(dadosTarefas) ? dadosTarefas : []);
@@ -89,6 +134,7 @@ function pendencias({ etapas, tarefas, hojeIso } = {}) {
     const dias = pendDias(prazo, hoje);
     itens.push({
       chave: `etapa:${row.etapa_banco_id}`, tipo: 'Etapa', caso: pendCasoDaEtapa(row), etapaId: row.etapa_banco_id, tarefaId: null,
+      dono: com === 'Clube' ? 'Clube' : pendTipoAto(row.etapa), prazoDoClube: '',
       com, responsavel: String(row.responsavel || '').trim(), prazo, dias, vencida: dias !== null && dias < 0, situacao: situacao(dias), row, tarefa: null,
     });
   });
@@ -99,10 +145,13 @@ function pendencias({ etapas, tarefas, hojeIso } = {}) {
     const row = porEtapa.get(String(tarefa.etapa_id)) || null;
     const prazo = pendIso(tarefa.data_final);
     const dias = pendDias(prazo, hoje);
+    const vencida = dias !== null && dias < 0;
+    const dono = pendDonoDaTarefa(tarefa, row, prazo, vencida);
     itens.push({
       chave: `tarefa:${tarefa.id}`, tipo: 'Tarefa', caso: row ? pendCasoDaEtapa(row) : String(tarefa.numero_caso === null || tarefa.numero_caso === undefined ? '' : tarefa.numero_caso),
       etapaId: tarefa.etapa_id === undefined ? null : tarefa.etapa_id, tarefaId: tarefa.id,
-      com: pendComDaTarefa(tarefa), responsavel: String(tarefa.responsavel || '').trim(), prazo, dias, vencida: dias !== null && dias < 0, situacao: situacao(dias), row, tarefa,
+      dono, prazoDoClube: pendTarefaDoClube(tarefa, row),
+      com: dono === 'Clube' ? 'Clube' : 'ANRESF', responsavel: String(tarefa.responsavel || '').trim(), prazo, dias, vencida, situacao: situacao(dias), row, tarefa,
     });
   });
   return itens;
@@ -148,6 +197,128 @@ function pendenciasPorCaso(itens) {
   return mapa;
 }
 
+// ---------- com quem está o caso e o próximo prazo ----------
+
+const PEND_ENCERRADO = 'Encerrado';
+const PEND_SEM_REGISTRO = 'Sem pendência registrada';
+// Ordem em que os donos aparecem em filtros e resumos.
+const PEND_DONOS = ['UT', 'Clube', 'Presidência', 'Relator', 'Turma', 'Plenário', 'Comissão Especial', PEND_SEM_REGISTRO, PEND_ENCERRADO];
+
+// Cor da etiqueta de cada dono (classes que existem em todas as telas).
+function pendDonoCor(com) {
+  if (com === 'UT') return 'purple';
+  if (com === 'Clube') return 'orange';
+  if (com === PEND_ENCERRADO) return 'green';
+  if (com === PEND_SEM_REGISTRO) return 'neutral';
+  return 'blue'; // quem decide: Presidência, Relator, Turma, Plenário, Comissão Especial
+}
+
+// Sanções em prazo de regularização (o clube ainda pode regularizar), por
+// caso: Map caso → [{ rotulo, ate ('aaaa-mm-dd' ou '') }]. Vem do motor de
+// sanções, quando carregado.
+function pendSancoesEmRegularizacao(hojeIso) {
+  const mapa = new Map();
+  if (typeof sxSancoesLancadas !== 'function' || typeof sxMontar !== 'function' || typeof caseSummaries !== 'function') return mapa;
+  let linhas = [];
+  try { linhas = sxSancoesLancadas(typeof sxDados === 'function' ? sxDados() : sxMontar(caseSummaries()), hojeIso).linhas || []; } catch (e) { return mapa; }
+  linhas.filter((l) => l.status === 'em_prazo').forEach((l) => {
+    const k = String(l.caso);
+    if (!mapa.has(k)) mapa.set(k, []);
+    mapa.get(k).push({ rotulo: l.rotulo || '', ate: pendIso(l.ate) });
+  });
+  return mapa;
+}
+
+function pendCasoFinalizado(rows, statusDoCaso) {
+  const st = statusDoCaso ? statusDoCaso(rows) : (typeof opStatusCaso === 'function' ? opStatusCaso(rows) : ((rows.find((r) => r.statusCaso) || {}).statusCaso || ''));
+  return normStatus(st).includes('finalizado');
+}
+
+// Situação de cada caso: Map caso → {
+//   caso, com, rotulo, outros, aviso, principal, itens,
+//   proximoPrazo ('aaaa-mm-dd' ou ''), dias, prazoDe ('etapa'|'tarefa'|'sancao'|'') }
+//
+// COM QUEM ESTÁ (com), pela ordem:
+//   1. tarefa do clube (prazo dele ainda correndo, ou responsável "Clube"):
+//      Clube, mesmo com etapa pendente ao lado (ex.: parecer já aberto na UT
+//      durante a defesa);
+//   2. a primeira etapa pendente na ordem do fluxo: o dono dela;
+//   3. a tarefa aberta de prazo mais próximo: o dono dela (UT);
+//   4. sem nada aberto: 'Encerrado' se o caso está finalizado; 'Clube' se há
+//      sanção em prazo de regularização; senão 'Sem pendência registrada'.
+// Caso finalizado com pendência aberta nunca aparece como Encerrado: fica com
+// o dono da pendência e leva um `aviso`.
+// `outros`: demais donos com pendência aberta no caso; o Clube entra também
+// quando há sanção em regularização sem tarefa aberta cobrindo.
+//
+// PRÓXIMO PRAZO: o mais próximo entre as pendências do caso. O prazo de
+// regularização da sanção entra quando o caso não tem tarefa aberta (e não
+// está encerrado).
+//
+// opts: { etapas, tarefas, hojeIso, itens, sancoes (Map), statusDoCaso(rows) }.
+function pendSituacoes(opts = {}) {
+  const linhas = Array.isArray(opts.etapas) ? opts.etapas : (typeof dadosFluxograma !== 'undefined' && Array.isArray(dadosFluxograma) ? dadosFluxograma : []);
+  const hoje = opts.hojeIso || pendHojeIso();
+  const itens = opts.itens || pendencias({ etapas: opts.etapas, tarefas: opts.tarefas, hojeIso: hoje });
+  const porCaso = pendenciasPorCaso(itens);
+  const sancoes = opts.sancoes || pendSancoesEmRegularizacao(hoje);
+  const grupos = new Map();
+  linhas.forEach((row) => { if (!row) return; const k = pendCasoDaEtapa(row); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(row); });
+  porCaso.forEach((pc, k) => { if (!grupos.has(k)) grupos.set(k, []); }); // tarefa de caso sem etapa na lista
+  const ordem = (p) => Number((p.row && (p.row.ordem ?? p.row.ordemLabel)) || 0) || 0;
+  const porPrazo = (a, b) => (a.prazo || '9999').localeCompare(b.prazo || '9999');
+  const mapa = new Map();
+  grupos.forEach((rows, caso) => {
+    const its = porCaso.has(caso) ? porCaso.get(caso).itens : [];
+    const finalizado = rows.length ? pendCasoFinalizado(rows, opts.statusDoCaso) : false;
+    const tarefasAbertas = its.filter((p) => p.tipo === 'Tarefa');
+    const doClube = tarefasAbertas.filter((p) => p.dono === 'Clube').sort(porPrazo)[0];
+    const etapaPendente = its.filter((p) => p.tipo === 'Etapa').sort((a, b) => ordem(a) - ordem(b))[0];
+    const principal = doClube || etapaPendente || [...tarefasAbertas].sort(porPrazo)[0] || null;
+    const sanc = sancoes.get(String(caso)) || [];
+    let com; let rotulo;
+    if (principal) {
+      com = principal.dono;
+      const nomeEtapa = (principal.row && principal.row.etapa) || (principal.tarefa && principal.tarefa.nome_etapa) || 'etapa';
+      if (principal.tipo === 'Etapa') rotulo = nomeEtapa;
+      else if (com === 'Clube' && principal.prazoDoClube === 'defesa') rotulo = 'Prazo de defesa do clube';
+      else if (com === 'Clube' && principal.prazoDoClube === 'decisao') rotulo = 'Prazo do clube após a decisão';
+      else if (principal.prazoDoClube && principal.vencida) rotulo = principal.prazoDoClube === 'defesa' ? 'Prazo de defesa do clube vencido' : 'Prazo do clube após a decisão vencido';
+      else rotulo = `Tarefa em ${nomeEtapa}`;
+    } else if (finalizado) { com = PEND_ENCERRADO; rotulo = 'Caso encerrado'; }
+    else if (sanc.length) { com = 'Clube'; rotulo = 'Regularização da sanção'; }
+    else { com = PEND_SEM_REGISTRO; rotulo = PEND_SEM_REGISTRO; }
+    // próximo prazo
+    const candidatos = its.filter((p) => p.prazo).map((p) => ({ prazo: p.prazo, de: p.tipo === 'Etapa' ? 'etapa' : 'tarefa' }));
+    if (!tarefasAbertas.length && com !== PEND_ENCERRADO) sanc.filter((x) => x.ate).forEach((x) => candidatos.push({ prazo: x.ate, de: 'sancao' }));
+    candidatos.sort((a, b) => a.prazo.localeCompare(b.prazo));
+    const prox = candidatos[0] || null;
+    // Sanção em regularização sem tarefa aberta cobrindo: o clube também tem
+    // o que fazer no caso, mesmo que ele esteja com outro dono.
+    const clubeDeve = sanc.length > 0 && !tarefasAbertas.length && com !== PEND_ENCERRADO;
+    mapa.set(caso, {
+      caso, com, rotulo, principal, itens: its,
+      outros: PEND_DONOS.filter((d) => d !== com && (its.some((p) => p.dono === d) || (d === 'Clube' && clubeDeve))),
+      aviso: finalizado && its.length ? `Caso finalizado com ${tarefasAbertas.length ? 'tarefa' : 'etapa'} aberta` : '',
+      proximoPrazo: prox ? prox.prazo : '', dias: prox ? pendDias(prox.prazo, hoje) : null, prazoDe: prox ? prox.de : '',
+    });
+  });
+  return mapa;
+}
+
+// Situação de um caso só (para a página do caso).
+function pendSituacaoDoCaso(caso, opts) {
+  return pendSituacoes(opts).get(String(caso)) || { caso: String(caso), com: PEND_SEM_REGISTRO, rotulo: PEND_SEM_REGISTRO, outros: [], aviso: '', principal: null, itens: [], proximoPrazo: '', dias: null, prazoDe: '' };
+}
+
+// "Vence em 3 dias", "Vencido há 2 dias", "Vence hoje", "Sem prazo".
+function pendPrazoTexto(sit) {
+  if (!sit || !sit.proximoPrazo) return 'Sem prazo';
+  const d = sit.dias; const data = pendBr(sit.proximoPrazo);
+  const quando = d < 0 ? `vencido há ${pendPlural(-d, 'dia', 'dias')}` : (d === 0 ? 'vence hoje' : (d === 1 ? 'falta 1 dia' : `faltam ${pendPlural(d, 'dia', 'dias')}`));
+  return `${data} · ${quando}${sit.prazoDe === 'sancao' ? ' · regularização da sanção' : ''}`;
+}
+
 // ---------- texto dos totais ----------
 
 function pendPlural(n, um, varios) { return `${Number(n || 0).toLocaleString('pt-BR')} ${n === 1 ? um : varios}`; }
@@ -189,5 +360,5 @@ function pendFaixaTotaisHtml(itens, { primeiro = 'pendencias', titulo = 'Pendên
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { pendencias, pendenciasResumo, pendenciasPorCaso, pendStatusDaEtapa, pendTarefaAberta, pendComDaTarefa, pendIso, pendDias, pendTextoTotal, pendTextoVencidas, pendFaixaTotaisHtml };
+  module.exports = { pendencias, pendenciasResumo, pendenciasPorCaso, pendSituacoes, pendSituacaoDoCaso, pendTipoAto, pendPrazoDoClube, pendStatusDaEtapa, pendTarefaAberta, pendIso, pendDias, pendTextoTotal, pendTextoVencidas, pendFaixaTotaisHtml };
 }

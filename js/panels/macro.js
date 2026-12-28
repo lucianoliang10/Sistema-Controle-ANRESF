@@ -64,17 +64,7 @@ function macroEtapaAtual(rows) {
 
 // Caso ainda aberto (em andamento, julgado, em recurso) sem etapa pendente nem
 // tarefa aberta: ninguém está com ele.
-const MACRO_SEM_REGISTRO = 'Sem pendência registrada';
-
-// Pendência do caso, pela definição única (js/pendencias-nucleo.js):
-//   * com pendências: com quem estão ('ANRESF', 'Clube' ou 'ANRESF e Clube');
-//   * sem nenhuma e caso finalizado: 'Sem pendência';
-//   * sem nenhuma e caso ainda aberto: 'Sem pendência registrada'.
-// `doCaso` é o item de pendenciasPorCaso() daquele caso, ou undefined.
-function macroPendencia(doCaso, statusCasoAtual) {
-  if (doCaso && doCaso.total) return doCaso.com;
-  return normStatus(statusCasoAtual).includes('finalizado') ? 'Sem pendência' : MACRO_SEM_REGISTRO;
-}
+const MACRO_SEM_REGISTRO = PEND_SEM_REGISTRO;
 
 function macroDataInicial(rows) {
   const datas = rows
@@ -82,13 +72,6 @@ function macroDataInicial(rows) {
     .filter(Boolean)
     .sort((a, b) => macroDataMs(a) - macroDataMs(b));
   return datas[0] || '';
-}
-
-// Próximo prazo do caso: o mais próximo entre as PENDÊNCIAS dele (etapas
-// pendentes e tarefas abertas). Etapa futura ("Aguardando etapa anterior") e
-// etapa finalizada não têm prazo em aberto.
-function macroProximoPrazo(doCaso) {
-  return doCaso && doCaso.proximoPrazo ? pendBr(doCaso.proximoPrazo) : '';
 }
 
 // Decisão sancionadora (acórdão, Plenário, decisão da Presidência com sanção).
@@ -129,7 +112,10 @@ function macroParteCaso(rows, clube, origem) {
 
 function macroComputeCaseMetrics() {
   // Pendências de todos os casos, uma vez só, pela definição única.
-  const porCaso = pendenciasPorCaso(pendencias());
+  const todas = pendencias();
+  const porCaso = pendenciasPorCaso(todas);
+  // Com quem está cada caso e o próximo prazo dele (js/pendencias-nucleo.js).
+  const situacoes = pendSituacoes({ itens: todas, statusDoCaso: (rows) => macroStatusCaso([...rows].sort(stageSort)) });
   return Array.from(groupBy(dadosFluxograma, macroCasoId).entries())
     .map(([caso, rows]) => {
       const ordenadas = [...rows].sort(stageSort);
@@ -137,9 +123,12 @@ function macroComputeCaseMetrics() {
       const status = macroStatusCaso(ordenadas);
       const doCaso = porCaso.get(String(caso));
       const itens = doCaso ? doCaso.itens : [];
-      const prazo = macroProximoPrazo(doCaso);
-      const dias = doCaso && doCaso.dias !== null ? doCaso.dias : null;
-      const pendencia = macroPendencia(doCaso, status);
+      const situacao = situacoes.get(String(caso)) || pendSituacaoDoCaso(caso, { itens: todas });
+      const prazo = pendBr(situacao.proximoPrazo);
+      const dias = situacao.dias;
+      // "Com quem está": UT, Clube, Presidência, Relator, Turma, Plenário,
+      // Comissão Especial, Sem pendência registrada ou Encerrado.
+      const pendencia = situacao.com;
       const dataInicial = macroDataInicial(ordenadas);
       const sancao = macroSancao(ordenadas, status);
       const observacaoCaso = macroObservacaoCaso(ordenadas);
@@ -156,6 +145,10 @@ function macroComputeCaseMetrics() {
         status,
         etapaAtual: macroValor(atual.etapa),
         pendencia,
+        situacao: situacao.rotulo,
+        outrosDonos: situacao.outros,
+        aviso: situacao.aviso,
+        prazoDe: situacao.prazoDe,
         // Quantas pendências o caso tem, por quem e quantas vencidas.
         pendencias: itens.length,
         pendenciasAnresf: itens.filter((p) => p.com === 'ANRESF').length,
@@ -168,7 +161,7 @@ function macroComputeCaseMetrics() {
         dias,
         sancao,
         observacaoCaso,
-        busca: [caso, clube, macroMaisFrequente(ordenadas, 'serie', '—'), origem, status, atual.etapa, atual.objeto, pendencia, sancao, observacaoCaso].join(' ').toLowerCase(),
+        busca: [caso, clube, macroMaisFrequente(ordenadas, 'serie', '—'), origem, status, atual.etapa, atual.objeto, pendencia, situacao.rotulo, sancao, observacaoCaso].join(' ').toLowerCase(),
       };
     })
     .sort((a, b) => compararCaso(a.caso, b.caso));
@@ -316,14 +309,22 @@ function macroStatusPill(status) {
   return `<span class="pill neutral">${esc(macroValor(status, 'Sem status'))}</span>`;
 }
 
-// `n`: quantas pendências o caso tem (aparece ao lado, a partir de duas).
-function macroPendenciaPill(pendencia, n = 0) {
-  const quantas = n > 1 ? ` <small class="pend-n" title="${n} pendências neste caso">${n}</small>` : '';
-  if (pendencia === 'ANRESF') return `<span class="pill purple">ANRESF</span>${quantas}`;
-  if (pendencia === 'Clube') return `<span class="pill orange">Clube</span>${quantas}`;
-  if (pendencia === 'ANRESF e Clube') return `<span class="pill purple">ANRESF</span> <span class="pill orange">Clube</span>${quantas}`;
-  if (pendencia === 'Sem pendência') return '<span class="pill green">Sem pendência</span>';
-  return `<span class="pill neutral" title="Caso aberto sem etapa pendente nem tarefa aberta">${MACRO_SEM_REGISTRO}</span>`;
+// Etiqueta de "com quem está" o caso, com o que está pendente logo abaixo
+// (omitido quando é a própria etapa atual, que já tem coluna).
+// Mostra também os outros donos com pendência no caso e o aviso de caso
+// finalizado com tarefa aberta.
+function macroPendenciaPill(caso) {
+  const outros = (caso.outrosDonos || []).length ? ` <small class="pend-n" title="Também há pendência com ${esc(caso.outrosDonos.join(', '))}">+ ${esc(caso.outrosDonos.join(', '))}</small>` : '';
+  const oQue = caso.situacao && caso.situacao !== caso.pendencia && caso.situacao !== caso.etapaAtual && caso.pendencia !== PEND_ENCERRADO ? `<small class="pend-oque">${esc(caso.situacao)}</small>` : '';
+  const aviso = caso.aviso ? `<small class="pend-aviso">${esc(caso.aviso)}</small>` : '';
+  return `<span class="pill ${pendDonoCor(caso.pendencia)}">${esc(caso.pendencia)}</span>${outros}${oQue}${aviso}`;
+}
+
+// Próximo prazo do caso: a data e quanto falta (ou há quanto venceu).
+function macroPrazoCell(caso) {
+  if (!Number.isFinite(caso.dias)) return '<span class="muted">—</span>';
+  const origem = caso.prazoDe === 'sancao' ? '<small class="pend-oque">regularização da sanção</small>' : '';
+  return `<span class="macro-prazo-data">${esc(caso.proximoPrazo)}</span> ${macroDiasCell(caso.dias, false)}${origem}`;
 }
 
 function macroDiasCell(dias, finalizado) {
@@ -347,7 +348,7 @@ const MACRO_CAMPOS_MULTI = [
   ['periodos', 'periodo', 'Período', 'Todos os períodos'],
   ['status', 'status', 'Status do caso', 'Todos os status'],
   ['etapas', 'etapaAtual', 'Etapa atual', 'Todas as etapas'],
-  ['pendencias', 'pendencia', 'Pendência', 'Todas as pendências'],
+  ['pendencias', 'pendencia', 'Com quem está', 'Todos'],
 ];
 
 function macroOpcoes(casos, campo) {
@@ -410,7 +411,8 @@ function renderMacroTable(casos, todosCasos) {
       <td>${esc(caso.origem)}</td>
       <td>${macroStatusPill(caso.status)}</td>
       <td>${esc(caso.etapaAtual)}</td>
-      <td>${macroPendenciaPill(caso.pendencia, caso.pendencias)}</td>
+      <td>${macroPendenciaPill(caso)}</td>
+      <td class="macro-prazo">${macroPrazoCell(caso)}</td>
       <td>${esc(caso.sancao)}</td>
       <td>${esc(caso.observacaoCaso)}</td>
     </tr>
@@ -432,7 +434,7 @@ function renderMacroTable(casos, todosCasos) {
             <thead>
               <tr>
                 ${[
-                  ['titulo', 'Caso'], ['clube', 'Clube'], ['serie', 'Série'], ['origem', 'Origem'], ['status', 'Status Caso'], ['etapaAtual', 'Etapa atual'], ['pendencia', 'Pendência'], ['sancao', 'Sanção decidida'], ['observacaoCaso', 'Observação']]
+                  ['titulo', 'Caso'], ['clube', 'Clube'], ['serie', 'Série'], ['origem', 'Origem'], ['status', 'Status Caso'], ['etapaAtual', 'Etapa atual'], ['pendencia', 'Com quem está'], ['proximoPrazoSort', 'Próximo prazo'], ['sancao', 'Sanção decidida'], ['observacaoCaso', 'Observação']]
                     .map(([key, label]) => `<th data-macro-sort="${key}">${label}${macroSort.key === key ? (macroSort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</th>`).join('')}
               </tr>
             </thead>
@@ -465,20 +467,17 @@ function renderBar(label, value, total, color = 'gold') {
 
 function renderMacroBars(casos) {
   const total = casos.length;
-  const pendencias = [
-    ['ANRESF', casos.filter((caso) => caso.pendencia === 'ANRESF').length, 'purple'],
-    ['Clube', casos.filter((caso) => caso.pendencia === 'Clube').length, 'orange'],
-    ['ANRESF e Clube', casos.filter((caso) => caso.pendencia === 'ANRESF e Clube').length, 'gold'],
-    ['Sem pendência', casos.filter((caso) => caso.pendencia === 'Sem pendência').length, 'green'],
-    [MACRO_SEM_REGISTRO, casos.filter((caso) => caso.pendencia === MACRO_SEM_REGISTRO).length, 'blue'],
-  ];
+  // Um caso por dono ("com quem está"); só entram os donos que têm caso.
+  const corBarra = { purple: 'purple', orange: 'orange', green: 'green', neutral: 'blue', blue: 'gold' };
+  const pendencias = PEND_DONOS.map((dono) => [dono, casos.filter((caso) => caso.pendencia === dono).length, corBarra[pendDonoCor(dono)]]).filter(([, n]) => n > 0);
+
   const origens = Array.from(macroCountBy(casos, 'origem').entries()).sort((a, b) => b[1] - a[1]).slice(0, 6);
   const series = Array.from(macroCountBy(casos, 'serie').entries()).sort((a, b) => b[1] - a[1]).slice(0, 6);
 
   return `
     <div class="macro-grid">
       <section class="card macro-card">
-        <div class="card-head"><div><h3>Casos por pendência</h3><p class="muted">Responsável atual</p></div></div>
+        <div class="card-head"><div><h3>Casos por dono</h3><p class="muted">Com quem está cada caso</p></div></div>
         <div class="card-body op-filter-grid">${pendencias.map(([label, value, color]) => renderBar(label, value, total, color)).join('')}</div>
       </section>
       <section class="card macro-card">

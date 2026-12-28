@@ -254,6 +254,13 @@ function renderResumo(rows) {
   const primeira = rows[0] || {};
   const atual = currentRows(rows);
   const sancoes = rows.filter((row) => row.sancao).length;
+  // Com quem está o caso e o próximo prazo, pela regra única
+  // (js/pendencias-nucleo.js): etapas pendentes e tarefas abertas. Um caso com
+  // tarefa aberta nunca aparece como concluído.
+  const situacao = typeof pendSituacaoDoCaso === 'function' && primeira.etapa_banco_id ? pendSituacaoDoCaso(numeroCaso(primeira)) : null;
+  const comQuem = situacao
+    ? `${situacao.com}${situacao.rotulo && situacao.rotulo !== situacao.com && situacao.com !== 'Encerrado' ? ` · ${situacao.rotulo}` : ''}${situacao.outros.length ? ` (também: ${situacao.outros.join(', ')})` : ''}`
+    : responsavel(atual.statusEtapa);
 
   return `
     <section class="card fluxo-card">
@@ -261,7 +268,8 @@ function renderResumo(rows) {
       <div class="card-body meta">
         <div class="meta-item"><span>Status do caso</span><strong>${esc(statusCasoFluxo(rows))}</strong></div>
         <div class="meta-item"><span>Etapa atual</span><strong>${esc(valor(atual.etapa))}</strong></div>
-        <div class="meta-item"><span>Responsável atual</span><strong>${esc(responsavel(atual.statusEtapa))}</strong></div>
+        <div class="meta-item" data-com-quem="${esc(situacao ? situacao.com : '')}"><span>Com quem está</span><strong>${esc(comQuem)}</strong>${situacao && situacao.aviso ? `<small class="meta-aviso">${esc(situacao.aviso)}</small>` : ''}</div>
+        <div class="meta-item"><span>Próximo prazo</span><strong>${esc(situacao ? pendPrazoTexto(situacao) : '—')}</strong></div>
         <div class="meta-item"><span>Tempo do caso</span><strong>${esc(valor(tempoDoCaso(rows)))}</strong></div>
         <div class="meta-item"><span>Início do caso</span><strong>${esc(valor(primeira.dataEnvio || primeira.dataEtapa || primeira.created_at))}</strong></div>
         <div class="meta-item"><span>Prazo final máximo</span><strong>${esc(valor(prazoFinalMaximo(rows)))}</strong></div>

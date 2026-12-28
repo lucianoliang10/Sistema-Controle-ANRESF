@@ -78,10 +78,11 @@
 #fluxograma .card-head h3{margin:0;color:var(--text);font-size:19px;letter-spacing:-.01em}
 #fluxograma .card-head .muted,#fluxograma .muted{color:var(--dim);font-size:13px;margin:4px 0 0}
 #fluxograma .card-body{padding:18px 20px}
-#fluxograma .meta{display:grid;grid-template-columns:repeat(7,minmax(140px,1fr));gap:10px}
+#fluxograma .meta{display:grid;grid-template-columns:repeat(4,minmax(160px,1fr));gap:10px}
 #fluxograma .meta-item{border:1px solid var(--border);border-radius:16px;padding:13px;background:#FFFEFC}
 #fluxograma .meta-item span{display:block;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);font-size:10px;font-weight:900;margin-bottom:7px}
 #fluxograma .meta-item strong{display:block;color:var(--text);font-size:14px;line-height:1.25}
+#fluxograma .meta-item .meta-aviso{display:block;margin-top:5px;color:var(--red);font-size:11px;font-weight:700}
 
 #fluxograma .flow-wrap{overflow-x:auto;display:grid;gap:16px;background:linear-gradient(180deg,#fff,var(--bg));border-radius:0 0 24px 24px;padding-bottom:20px}
 #fluxograma .lane.fluxo-lane{min-width:max-content;background:#FFFEFC;border:1px solid var(--border);border-radius:18px;padding:16px;box-shadow:none}

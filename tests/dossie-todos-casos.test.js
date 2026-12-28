@@ -62,11 +62,11 @@ test('caso mostrado: "todos" fica; sem escolha ou caso de outro clube, o primeir
   assert.equal(c.dossieCasoEfetivo('', []), 'todos', 'clube sem caso');
 });
 
-test('próximo prazo: o mais próximo entre os casos não finalizados', () => {
-  const finalizado = { status: 'Finalizado', prazo: '15/03/2026' };
-  assert.equal(c.dossieProximoPrazo([finalizado, { status: 'Em andamento', prazo: '20/08/2099' }, { status: 'Julgado', prazo: '10/02/2099' }]), '10/02/2099');
-  assert.equal(c.dossieProximoPrazo([finalizado, { status: 'Em andamento', prazo: '' }]), '15/03/2026', 'sem caso aberto com prazo, o que estiver registrado');
-  assert.equal(c.dossieProximoPrazo([{ status: 'Em andamento', prazo: '' }]), '');
+test('próximo prazo do clube: o mais próximo entre os próximos prazos dos casos mostrados', () => {
+  const situacoes = new Map([['10', { proximoPrazo: '2099-08-20' }], ['11', { proximoPrazo: '2099-02-10' }], ['12', { proximoPrazo: '' }], ['13', { proximoPrazo: '2098-01-01' }]]);
+  assert.equal(c.dossieProximoPrazo([{ caso: '10' }, { caso: '11' }, { caso: '12' }], situacoes), '10/02/2099');
+  assert.equal(c.dossieProximoPrazo([{ caso: '12' }], situacoes), '', 'caso sem pendência com prazo');
+  assert.equal(c.dossieProximoPrazo([{ caso: '99' }], situacoes), '');
 });
 
 test('Dossiê: abre no primeiro clube e no primeiro caso dele', async () => {
