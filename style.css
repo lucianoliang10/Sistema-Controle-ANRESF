@@ -257,3 +257,13 @@ tr.caso-visitado>:first-child::after{content:"\21A9  último aberto";display:blo
 :not(tr).caso-visitado{background:var(--visitado-fundo) !important;box-shadow:inset 4px 0 0 var(--visitado-barra) !important}
 .inicio-card.caso-visitado::after{content:"\21A9  último aberto";display:block;margin-top:6px;font:700 10px/1.2 "Geist",system-ui,sans-serif;color:var(--visitado-texto);text-align:left}
 @media print{tr.caso-visitado>td,tr.caso-visitado>th,:not(tr).caso-visitado{background:transparent !important;box-shadow:none !important}tr.caso-visitado>:first-child::after,.inicio-card.caso-visitado::after{content:none}}
+
+/* Faixa de totais de pendências: a mesma em Início, Processos, Julgamentos e
+   Dossiê (js/pendencias-nucleo.js). */
+.pend-faixa{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:13px 18px;background:var(--surface);border:1px solid var(--border);border-left:4px solid var(--gold);border-radius:16px;box-shadow:0 10px 24px rgba(28,26,22,.05);font-size:13px;color:var(--dim)}
+.pend-faixa-titulo{text-transform:uppercase;letter-spacing:.09em;font-size:11px;font-weight:900;color:var(--dim)}
+.pend-faixa-total{font-size:16px;color:var(--text)}
+.pend-faixa-vencidas.tem{color:var(--red);font-weight:700}
+.pend-faixa-quem b{font-weight:700;color:var(--text)}
+.pend-faixa-equipe{margin-left:auto;color:var(--xdim)}
+@media(max-width:760px){.pend-faixa-equipe{margin-left:0}}

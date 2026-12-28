@@ -18,6 +18,7 @@ const contexto = {
   dadosFluxograma: [],
 };
 vm.createContext(contexto);
+vm.runInContext(fs.readFileSync('js/pendencias-nucleo.js', 'utf8'), contexto);
 vm.runInContext(fs.readFileSync('js/panels/pendencias.js', 'utf8'), contexto);
 vm.runInContext(fs.readFileSync('js/panels/inicio.js', 'utf8'), contexto);
 const c = contexto;

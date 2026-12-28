@@ -4,7 +4,6 @@
 //   * a carga do que foi digitado à mão (/api/cobranca);
 //   * o painel lateral do item (aberto pelo botão "pagamento" da linha da
 //     multa): linha do tempo, pagamentos e correções;
-//   * o prazo de cobrança que conta como prazo do caso em Processos;
 //   * o resumo para a Diretoria e a aba de cobrança do Excel.
 // js/panels/sancoes.js chama estas funções.
 
@@ -164,17 +163,6 @@ function cbAoClicar(event, painel, redesenhar) {
   }
   if (d.cbAcao === 'vencimento-calculado') { cbExecutar({ acao: 'vencimento', chave: cbUI.aberto, data: null }, 'Vencimento voltou ao calculado.', redesenhar); return true; }
   return false;
-}
-
-// ---------- Processos ----------
-
-// Vencimento mais próximo dos itens em aberto de um caso (para Processos).
-function cbPrazoDoCaso(caso) {
-  if (typeof sxDados !== 'function' || typeof caseSummaries !== 'function') return null;
-  let itens;
-  try { itens = cbDadosPagina().itens; } catch (e) { return null; }
-  const abertos = itens.filter((x) => String(x.caso) === String(caso) && x.aberto && x.vencimento.data).sort((a, b) => a.vencimento.data.localeCompare(b.vencimento.data));
-  return abertos.length ? { vencimento: cbBr(abertos[0].vencimento.data), item: abertos[0] } : null;
 }
 
 // ---------- resumo para a Diretoria e Excel ----------

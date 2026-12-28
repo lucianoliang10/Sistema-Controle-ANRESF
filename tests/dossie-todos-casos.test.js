@@ -25,7 +25,7 @@ const contexto = {
   dadosFluxograma: [], dadosTarefas: [],
 };
 vm.createContext(contexto);
-for (const arquivo of ['js/arrecadacao.js', 'js/panels/operacional.js', 'js/resumo-caso.js']) vm.runInContext(fs.readFileSync(arquivo, 'utf8'), contexto);
+for (const arquivo of ['js/pendencias-nucleo.js', 'js/arrecadacao.js', 'js/panels/operacional.js', 'js/resumo-caso.js']) vm.runInContext(fs.readFileSync(arquivo, 'utf8'), contexto);
 const c = contexto;
 const estado = vm.runInContext('opState', contexto);
 
@@ -89,7 +89,9 @@ test('Dossiê: "Todos os casos" fica selecionado e mostra todos os casos do club
   assert.equal(kpi('Finalizados'), '1');
   assert.equal(kpi('Com sanção'), '1');
   assert.equal(kpi('Pend. clube'), '1');
-  assert.equal(kpi('Pend. ANRESF'), '1');
+  // Pendências pela definição única: a etapa do caso 11 e as duas tarefas
+  // abertas (casos 11 e 12), todas com a ANRESF.
+  assert.equal(kpi('Pend. ANRESF'), '3');
   assert.equal(meta('Processos'), '3');
   assert.equal(meta('Situação'), '2 em andamento · 1 finalizado');
   assert.equal(meta('Próximo prazo'), '10/02/2099');

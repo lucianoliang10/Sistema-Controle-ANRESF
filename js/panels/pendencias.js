@@ -1,7 +1,9 @@
-// Motor de pendências do painel Início: junta tarefas em aberto e etapas
-// "Pendente ANRESF" num formato único, com os filtros que eram do antigo
-// painel Prazos críticos (hoje incorporado ao Início). Só dados e regras;
-// quem desenha a tela é js/panels/inicio.js.
+// Registros do painel Início: as pendências (js/pendencias-nucleo.js: etapas
+// "Pendente ANRESF" ou "Pendente Clube" e tarefas em aberto) num formato único,
+// com os filtros que eram do antigo painel Prazos críticos (hoje incorporado ao
+// Início). O que é pendência e o que é vencido vem do núcleo; aqui só se monta
+// o registro que a tela e o Excel usam. Quem desenha a tela é
+// js/panels/inicio.js.
 //
 // Filtros. Cada campo de lista é multi-seleção: dentro do campo é OU, entre
 // campos é E (mesma regra das Sanções e do Controle de IDs).
@@ -72,10 +74,13 @@ function prazoEhMinha(responsavel) {
   return typeof pendenciaDoUsuario === 'function' ? pendenciaDoUsuario(responsavel) : false;
 }
 
+// Situação do núcleo → grupo da tela.
+const PRAZO_GRUPO_DA_SITUACAO = { vencida: 'overdue', hoje: 'today', 'a-vencer': 'upcoming', 'sem-prazo': 'no-date' };
+
 function tarefasCriticas() {
-  return (Array.isArray(dadosTarefas) ? dadosTarefas : [])
-    .filter((tarefa) => !tarefaFinalizada(tarefa))
-    .map((tarefa) => {
+  return pendencias().filter((p) => p.tipo === 'Tarefa')
+    .map((p) => {
+      const tarefa = p.tarefa;
       const nomeEtapa = prazoValor(tarefa.nome_etapa, 'Sem etapa');
       const responsavel = prazoValor(tarefa.responsavel, 'Não definido');
       const serie = prazoValor(tarefa.serie, '—');
@@ -96,44 +101,26 @@ function tarefasCriticas() {
         minhaPrazo: prazoEhMinha(responsavel),
         dataInicialPrazo: prazoValor(isoToBrDate(tarefa.data_inicial)),
         dataFinalPrazo: prazoValor(isoToBrDate(tarefa.data_final)),
-        grupoPrazo: prazoGrupoCritico(tarefa),
-        diasPrazo: tarefaDiasRestantes(tarefa.data_final),
+        grupoPrazo: PRAZO_GRUPO_DA_SITUACAO[p.situacao],
+        diasPrazo: p.dias,
+        comPrazo: p.com,
       };
     });
 }
 
-// Tarefa sem prazo final entra em "Sem prazo" — nenhuma pendência some.
-function prazoGrupoCritico(tarefa) {
-  return prazoGrupoEtapa(tarefa.data_final);
-}
-
-function etapaPendenteAnresfExata(status) {
-  // normStatus troca espaços por hífen: "Pendente ANRESF" -> "pendente-anresf".
-  return normStatus(status) === 'pendente-anresf';
-}
-
-// Como as tarefas, mas etapas sem prazo final entram no grupo "Sem prazo"
-// (em vez de serem descartadas) — toda etapa Pendente ANRESF deve aparecer.
-function prazoGrupoEtapa(dataFinalIso) {
-  const dias = tarefaDiasRestantes(dataFinalIso);
-  if (!Number.isFinite(dias)) return 'no-date';
-  if (dias < 0) return 'overdue';
-  if (dias === 0) return 'today';
-  return 'upcoming';
-}
-
-// Etapas com status exatamente "Pendente ANRESF" entram no painel no
-// mesmo formato das tarefas em aberto, usando o prazo da etapa como data final.
+// Etapas pendentes ("Pendente ANRESF" ou "Pendente Clube") entram no painel
+// no mesmo formato das tarefas em aberto, usando o prazo da etapa como data
+// final.
 function etapasCriticas() {
-  const rows = Array.isArray(dadosFluxograma) ? dadosFluxograma : [];
   const toIso = (data) => (typeof brToIsoDate === 'function' ? brToIsoDate(data || '') : (data || '')) || '';
-  return rows
-    .filter((row) => row.etapa_banco_id && etapaPendenteAnresfExata(row.statusEtapa))
-    .map((row) => {
+  return pendencias().filter((p) => p.tipo === 'Etapa')
+    .map((p) => {
+      const row = p.row;
       const dataFinalIso = toIso(row.prazoFinal);
       const dataInicialIso = toIso(row.dataEnvio || row.dataEtapa);
       const nomeEtapa = prazoValor(row.etapa, 'Sem etapa');
-      const responsavel = prazoValor(row.responsavel, 'Não definido');
+      // Etapa que está com o clube e sem responsável cadastrado: é do clube.
+      const responsavel = prazoValor(row.responsavel, p.com === 'Clube' ? 'Clube' : 'Não definido');
       const serie = prazoValor(row.serie, '—');
       const numero = typeof numeroCaso === 'function' ? numeroCaso(row) : (row.casoRaiz || row.numero_caso);
       return {
@@ -156,8 +143,9 @@ function etapasCriticas() {
         minhaPrazo: prazoEhMinha(responsavel),
         dataInicialPrazo: prazoValor(isoToBrDate(dataInicialIso)),
         dataFinalPrazo: prazoValor(isoToBrDate(dataFinalIso)),
-        grupoPrazo: prazoGrupoEtapa(dataFinalIso),
-        diasPrazo: tarefaDiasRestantes(dataFinalIso),
+        grupoPrazo: PRAZO_GRUPO_DA_SITUACAO[p.situacao],
+        diasPrazo: p.dias,
+        comPrazo: p.com,
       };
     });
 }

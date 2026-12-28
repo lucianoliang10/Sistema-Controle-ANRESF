@@ -21,6 +21,7 @@ const contexto = {
 };
 
 vm.createContext(contexto);
+vm.runInContext(fs.readFileSync('js/pendencias-nucleo.js', 'utf8'), contexto);
 vm.runInContext(fs.readFileSync('js/panels/macro.js', 'utf8'), contexto);
 
 test('mantém em andamento quando existe etapa aberta, mesmo com status do caso finalizado', () => {

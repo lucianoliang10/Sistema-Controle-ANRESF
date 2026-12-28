@@ -18,6 +18,7 @@ const contexto = {
   dadosFluxograma: [],
 };
 vm.createContext(contexto);
+vm.runInContext(fs.readFileSync('js/pendencias-nucleo.js', 'utf8'), contexto);
 vm.runInContext(fs.readFileSync('js/panels/macro.js', 'utf8'), contexto);
 
 const etapa = (caso, extra = {}) => ({

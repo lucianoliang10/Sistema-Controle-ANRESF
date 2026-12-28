@@ -1,0 +1,4 @@
+# Dados reais da Agência (exportações para conferência). Nunca entram no
+# repositório: os testes usam só dados inventados.
+dados-anresf*.json
+dados-reais/
