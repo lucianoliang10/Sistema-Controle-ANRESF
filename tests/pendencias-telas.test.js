@@ -89,7 +89,7 @@ test('Processos: mesmos totais, por caso; tarefa aberta conta e etapa futura nã
   assert.equal(soma('vencidas'), TOTAL.vencidas);
   assert.equal(casos.filter((x) => x.vencidas > 0).length, TOTAL.casosVencidos);
   const de = (n) => casos.find((x) => x.caso === String(n));
-  assert.deepEqual(j(casos.map((x) => `${x.caso}:${x.pendencia}`)), ['1:ANRESF', '2:Clube', '3:Clube', '4:ANRESF', '5:ANRESF', '6:Sem pendência registrada', '7:Sem pendência']);
+  assert.deepEqual(j(casos.map((x) => `${x.caso}:${x.pendencia}`)), ['1:UT', '2:Clube', '3:Clube', '4:UT', '5:Relator', '6:Sem pendência registrada', '7:Encerrado']);
   assert.equal(de(1).proximoPrazo, br(-4), 'o prazo de uma etapa futura não é prazo do caso');
   assert.equal(de(2).proximoPrazo, br(6), 'o prazo da tarefa aberta é o prazo do caso');
   assert.equal(de(4).dias, -40, 'julgado com tarefa vencida aparece vencido');
@@ -111,15 +111,45 @@ test('Processos: o prazo de regularização da sanção não entra mais como pra
   assert.ok(!fs.readFileSync('js/panels/macro.js', 'utf8').includes('cbPrazoDoCaso'));
 });
 
-test('Julgamentos: cada caso da fila leva as pendências dele, pela mesma regra', () => {
+test('Julgamentos: com quem está cada caso da fila, rótulo corrigido e próximo prazo', () => {
   const fila = c.julgamentosProntos();
   const de = (n) => fila.find((x) => x.caso === String(n));
-  assert.deepEqual(j([de(5).pendencia, de(5).pendencias, de(5).vencidas, de(5).proximoPrazo]), ['ANRESF', 2, 0, br(3)]);
-  assert.deepEqual(j([de(1).pendencia, de(1).pendencias, de(1).vencidas]), ['ANRESF', 1, 1]);
+  // 5: Despacho do Relator pendente: o rótulo da fila já está certo
+  assert.deepEqual(j([de(5).com, de(5).situacao, de(5).situacaoLabel, de(5).pendencias, de(5).vencidas, de(5).proximoPrazo]), ['Relator', 'com-relator', 'Com o relator', 2, 0, br(3)]);
+  assert.deepEqual(j(de(5).outrosDonos), ['UT'], 'a tarefa aberta na mesma etapa é da equipe');
+  // 1: o Despacho de Distribuição existe mas é etapa futura; quem está com o
+  // caso é a UT, no parecer: deixa de aparecer como "Aguardando distribuição"
+  assert.deepEqual(j([de(1).com, de(1).situacao, de(1).situacaoLabel, de(1).pendencias, de(1).vencidas, de(1).proximoPrazo, de(1).diasPrazo]), ['UT', 'com-ut', 'Parecer conclusivo na UT', 1, 1, br(-4), -4]);
   const porCaso = c.pendenciasPorCaso(c.pendencias());
   fila.forEach((x) => assert.equal(x.pendencias, porCaso.has(x.caso) ? porCaso.get(x.caso).total : 0));
-  assert.match(c.julgPendenciaTexto(de(1)), /^ANRESF · 1 pendência · vencida em /);
-  assert.equal(c.julgPendenciaTexto({ pendencias: 0 }), 'sem pendência');
+  // uma coluna só para "com quem está", na tela e no Excel
+  const cols = vm.runInContext('JULG_COLS', contexto);
+  assert.deepEqual(j(cols.filter((x) => /pend|quem|prazo/i.test(x))), ['Com quem está', 'Próximo prazo']);
+  const linha = c.julgLinhaExport(de(1));
+  assert.equal(linha.length, cols.length);
+  assert.equal(linha[cols.indexOf('Com quem está')], 'UT · Parecer conclusivo na UT');
+  assert.equal(linha[cols.indexOf('Próximo prazo')], br(-4));
+  assert.match(c.julgComQuemHtml(de(1)), /op-pill[^>]*purple[^>]*>UT<.*Parecer conclusivo na UT/s);
+  assert.match(c.julgPrazoHtml(de(1)), /vencido há 4d/);
+  assert.match(c.julgNotaPendencias(fila), /^Dos 2 casos no fluxo de julgamento: 1 com a UT, 1 com o Relator\. 1 tem prazo vencido\.$/);
+});
+
+test('Julgamentos: o rótulo da fila só muda quando contradiz com quem o caso está', () => {
+  const s = (com, extra = {}) => ({ com, rotulo: 'Prazo de defesa do clube', principal: null, ...extra });
+  const etapa = (nome) => ({ principal: { tipo: 'Etapa', row: { etapa: nome } } });
+  const corrige = (situacao, sit) => j(c.julgSituacaoCorrigida({ situacao }, sit));
+  assert.equal(corrige('aguardando-distribuicao', s('Presidência')), null);
+  assert.equal(corrige('com-relator', s('Relator')), null);
+  assert.equal(corrige('aguardando-julgamento', s('Turma')), null);
+  assert.equal(corrige('agendar-julgamento', s('Sem pendência registrada')), null, 'falta marcar o julgamento: fica o rótulo da fila');
+  assert.equal(corrige('aguardando-julgamento', s('Sem pendência registrada')), null);
+  assert.deepEqual(corrige('aguardando-distribuicao', s('Sem pendência registrada')), { situacao: 'sem-registro', situacaoLabel: 'Sem pendência registrada' }, 'distribuição ainda futura e ninguém com o caso');
+  assert.deepEqual(corrige('aguardando-distribuicao', s('Clube')), { situacao: 'com-clube', situacaoLabel: 'Prazo de defesa do clube' });
+  assert.deepEqual(corrige('aguardando-distribuicao', s('UT', etapa('Nota de Admissibilidade'))), { situacao: 'com-ut', situacaoLabel: 'Admissibilidade na UT' });
+  assert.deepEqual(corrige('aguardando-distribuicao', s('UT', etapa('Auto de Infração - PSO'))), { situacao: 'com-ut', situacaoLabel: 'Auto de Infração na UT' });
+  assert.deepEqual(corrige('aguardando-distribuicao', s('UT', { rotulo: 'Tarefa em Auto de Infração - PSO', principal: { tipo: 'Tarefa' } })), { situacao: 'com-ut', situacaoLabel: 'Tarefa em Auto de Infração - PSO' });
+  assert.deepEqual(corrige('aguardando-distribuicao', s('Relator')), { situacao: 'com-relator', situacaoLabel: 'Com o relator' });
+  assert.deepEqual(corrige('agendar-julgamento', s('Encerrado')), { situacao: 'encerrado', situacaoLabel: 'Caso encerrado' });
 });
 
 test('Dossiê: a soma dos clubes dá o total da equipe; etapa futura não é listada como pendência', async () => {

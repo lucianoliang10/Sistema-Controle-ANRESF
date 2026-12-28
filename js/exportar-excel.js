@@ -243,7 +243,7 @@ function montarLinhasCasosExport(casos = casosParaExport()) {
 // inicial e o próximo prazo, que a tabela usa para ordenar mas não exibe.
 const EXPORT_CABECALHO_RESUMO = [
   'Caso', 'Clube', 'Série', 'Origem', 'Status do caso', 'Etapa atual',
-  'Pendência', 'Data inicial', 'Próximo prazo', 'Sanção decidida', 'Observação',
+  'Com quem está', 'Data inicial', 'Próximo prazo', 'Sanção decidida', 'Observação',
 ];
 
 // Na tela o traço "—" marca campo vazio; no Excel fica em branco mesmo.

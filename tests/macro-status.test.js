@@ -98,19 +98,25 @@ test('identifica o painel como Processos', () => {
   assert.match(hero, />Visão dos processos</);
 });
 
-test('omite as colunas de prazo da tabela de casos consolidados', () => {
+test('tabela de casos consolidados: com quem está e próximo prazo; sem a data inicial', () => {
   const caso = {
     caso: '1', titulo: 'Caso 1', clube: 'Clube', serie: 'A', origem: 'PSS',
-    status: 'Em andamento', etapaAtual: 'Defesa', pendencia: 'Clube',
-    dataInicial: '01/01/2026', proximoPrazo: '10/01/2026', dias: 9,
+    status: 'Em andamento', etapaAtual: 'Defesa', pendencia: 'Clube', situacao: 'Prazo de defesa do clube', outrosDonos: ['UT'], aviso: '',
+    dataInicial: '01/01/2026', proximoPrazo: '10/01/2026', dias: 9, prazoDe: 'tarefa',
     sancao: '—', observacaoCaso: '—', finalizado: false,
   };
   const tabela = contexto.renderMacroTable([caso], [caso]);
 
   assert.doesNotMatch(tabela, /Data inicial/);
-  assert.doesNotMatch(tabela, /Próximo prazo/);
-  assert.doesNotMatch(tabela, /data-macro-sort="dias"/);
-  assert.doesNotMatch(tabela, /01\/01\/2026|10\/01\/2026/);
+  assert.doesNotMatch(tabela, /01\/01\/2026/);
+  assert.match(tabela, /data-macro-sort="pendencia">Com quem está/);
+  assert.match(tabela, /data-macro-sort="proximoPrazoSort">Próximo prazo/);
+  assert.match(tabela, /<span class="pill orange">Clube<\/span>/);
+  assert.match(tabela, /Prazo de defesa do clube/);
+  assert.match(tabela, /\+ UT/);
+  assert.match(tabela, /10\/01\/2026<\/span> <span class="days ok">faltam 9d<\/span>/);
+  const semPrazo = contexto.renderMacroTable([{ ...caso, pendencia: 'Encerrado', situacao: 'Caso encerrado', outrosDonos: [], proximoPrazo: '—', dias: null }], [caso]);
+  assert.match(semPrazo, /<span class="pill green">Encerrado<\/span><\/td>/);
 });
 
 test('Decisão de Indeferimento finalizada: caso Finalizado e sanção decidida "Arquivado"', () => {

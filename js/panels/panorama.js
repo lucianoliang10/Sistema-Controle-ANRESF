@@ -576,6 +576,9 @@ function panLinhaCasoSemProcesso(caso) {
 
 function panRetrato(r, hojeMs) {
   const casosPorNumero = new Map(r.listaCasos.map((c) => [c.caso, c]));
+  // Com quem está cada caso (js/pendencias-nucleo.js), para o rótulo da fila
+  // de julgamento sair igual ao da tela de Julgamentos.
+  const situacoes = typeof pendSituacoes === 'function' && typeof julgSituacaoCorrigida === 'function' ? pendSituacoes() : null;
   const linhas = r.listaProcessos.map((p) => {
     const caso = casosPorNumero.get(p.caso) || { rows: [], clube: p.clube };
     const dataAcordaoMs = p.acordao ? panMs(panDataEtapa(p.acordao)) : 0;
@@ -594,7 +597,8 @@ function panRetrato(r, hojeMs) {
       situacao = 'andamento'; situacaoLabel = 'Aguardando decisão';
     } else {
       const j = typeof julgamentoDoCaso === 'function' ? julgamentoDoCaso(caso) : null;
-      situacao = 'andamento'; situacaoLabel = j ? j.situacaoLabel : 'Aguardando julgamento';
+      const corrigido = j && situacoes ? julgSituacaoCorrigida(j, situacoes.get(String(p.caso)) || null) : null;
+      situacao = 'andamento'; situacaoLabel = corrigido ? corrigido.situacaoLabel : (j ? j.situacaoLabel : 'Aguardando julgamento');
     }
     // Turma só quando o acórdão já está em curso: com o parecer ainda pendente
     // (acórdão "Aguardando etapa anterior", caso em instrução) a turma cadastrada

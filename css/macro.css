@@ -54,6 +54,11 @@
 #macro .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:10px}
 #macro .kpi.neutral::before{background:var(--xdim)}
 #macro .pend-n{color:var(--dim);font-weight:700;font-size:11px}
+/* "Com quem está": o que está pendente, abaixo da etiqueta do dono */
+#macro .pend-oque{display:block;margin-top:4px;color:var(--dim);font-size:11px;font-weight:600;line-height:1.3}
+#macro .pend-aviso{display:block;margin-top:4px;color:var(--red);font-size:11px;font-weight:700;line-height:1.3}
+#macro .macro-prazo{white-space:nowrap}
+#macro .macro-prazo .macro-prazo-data{display:block;margin-bottom:4px}
 #macro .kpi{position:relative;overflow:hidden;padding:17px 16px 15px;background:var(--surface);border:1px solid var(--border);border-left:1px solid var(--border);border-radius:18px;box-shadow:0 10px 24px rgba(28,26,22,.05);cursor:pointer}
 #macro .kpi::before{content:"";position:absolute;inset:0 0 auto;height:4px;background:var(--gold)}
 #macro .kpi.active{outline:2px solid var(--gold-bd);box-shadow:0 14px 30px rgba(154,122,20,.14)}
@@ -105,10 +110,12 @@
 #macro .macro-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
 #macro .macro-grid>*{min-width:0}
 #macro .op-filter-grid{display:grid;gap:12px}
+/* As barras ficam uma por linha (a grade de 6 colunas dos filtros cortava as barras além da quarta) */
+#macro .macro-card .op-filter-grid{grid-template-columns:1fr}
 #macro .bar-row{display:grid;grid-template-columns:minmax(96px,150px) 1fr minmax(24px,auto);align-items:center;gap:10px}
 #macro .bar-label{color:var(--dim);font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #macro .bar-track{height:9px;background:#F0EDE6;border-radius:999px;overflow:hidden}
-#macro .bar-fill{height:100%;width:0;background:var(--gold);border-radius:inherit}
+#macro .bar-fill{display:block;height:100%;width:0;background:var(--gold);border-radius:inherit}
 #macro .bar-fill.purple{background:var(--purple)}
 #macro .bar-fill.blue{background:var(--blue)}
 #macro .bar-fill.orange{background:var(--orange)}
