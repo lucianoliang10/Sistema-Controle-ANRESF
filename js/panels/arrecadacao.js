@@ -185,7 +185,7 @@ function arcExportar(lancamentos, r) {
 function arcRender() {
   const painel = document.querySelector('#arrecadacao');
   if (!painel) return;
-  const topo = (acoes = '') => `<section class="op-hero"><div><span class="op-pill">Administração</span><h2>Arrecadação</h2><p>Quanto os procedimentos já geraram: taxas do Plano de Recuperação e Sustentabilidade, preparos de recurso e multas de ordens de cumprimento.</p></div><div class="op-actions">${acoes}</div></section>`;
+  const topo = (acoes = '') => `<section class="op-hero"><div><span class="op-pill">Relatórios</span><h2>Arrecadação</h2><p>Quanto os procedimentos já geraram: taxas do Plano de Recuperação e Sustentabilidade, preparos de recurso e multas de ordens de cumprimento.</p></div><div class="op-actions">${acoes}</div></section>`;
   const lancamentos = arrLancamentos(arcRows());
   const r = arrResumo(lancamentos);
   const aviso = arcUI.aviso ? `<div class="ind-aviso ${arcUI.aviso.tipo === 'erro' ? 'erro' : 'ok'}" role="status">${esc(arcUI.aviso.texto)}</div>` : '';

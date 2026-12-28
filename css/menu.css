@@ -1,0 +1,16 @@
+/* Abas da seção aberta no menu lateral (js/menu.js): as telas de Casos,
+   Agenda, Relatórios e Administração. Ficam logo abaixo do título da página;
+   Solvência e Indicadores mostram as suas próprias abas (css/pilares.css)
+   na linha de baixo. */
+.secao-abas{margin:-10px 0 22px;border-bottom:1px solid #E2DDD6;overflow-x:auto;scrollbar-width:thin;font-family:"Geist",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.secao-abas[hidden],.secao-lista[hidden]{display:none}
+.secao-lista{display:flex;gap:2px}
+.secao-abas [role="tab"]{flex:none;display:inline-flex;align-items:center;width:auto;height:42px;margin-bottom:-1px;padding:0 16px;border:0;border-bottom:3px solid transparent;border-radius:8px 8px 0 0;background:none;font:inherit;font-size:14px;font-weight:700;line-height:1;color:#7A7268;white-space:nowrap;cursor:pointer;transition:color .15s ease,border-color .15s ease,background .15s ease}
+.secao-abas [role="tab"] .ico{display:none}
+.secao-abas [role="tab"]:hover{color:#1C1A16;background:#FBFAF7}
+.secao-abas [role="tab"].active{color:#1C1A16;border-bottom-color:#9A7A14}
+.secao-abas [role="tab"]:focus-visible{outline:2px solid #9A7A14;outline-offset:-2px}
+/* Com as abas de um pilar logo abaixo, as duas barras ficam mais juntas */
+.secao-abas:not([hidden])+.pilar-abas{margin-top:-8px}
+@media (max-width:900px){.secao-abas{margin-top:-6px}}
+@media print{.secao-abas{display:none !important}}

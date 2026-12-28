@@ -211,8 +211,9 @@ function inicioRenderHero(lista, total = lista.length) {
   return `
     <section class="inicio-hero">
       <div>
-        <p class="inicio-eyebrow">Painel inicial · ${esc(papel)}</p>
-        <h2 class="inicio-title">Olá, ${esc(nome)}</h2>
+        ${inicioListaNaAgenda()
+    ? '<p class="inicio-eyebrow">Agenda · Prazos</p><h2 class="inicio-title">Prazos</h2>'
+    : `<p class="inicio-eyebrow">Painel inicial · ${esc(papel)}</p><h2 class="inicio-title">Olá, ${esc(nome)}</h2>`}
         <p class="inicio-lead">${esc(saudacao)}${lista.length === total ? '' : ` ${equipe ? 'Com os filtros' : 'Com você'}: <strong>${resumo.pendencias ? esc(pendTextoTotal(resumo)) : 'nenhuma pendência'}</strong>${resumo.pendencias ? `, ${esc(pendTextoVencidas(resumo))}` : ''}.`}</p>
       </div>
       ${inicioEscopoHtml()}
@@ -396,6 +397,11 @@ function inicioRenderCard(p) {
 // de tudo. `inicioBlocoAberto`: '' = a tela de blocos; a chave de um bloco ou
 // 'todas' = a lista.
 let inicioBlocoAberto = '';
+// Usados pelo menu (Agenda › Prazos abre a lista de tudo; sair dela fecha).
+function inicioAbrirLista(bloco = 'todas') { inicioBlocoAberto = bloco || ''; }
+function inicioFecharLista() { inicioBlocoAberto = ''; }
+// A lista foi aberta pela Agenda: o caminho de volta é o menu, não o botão.
+function inicioListaNaAgenda() { return typeof menuPrazosAberto === 'function' && menuPrazosAberto(); }
 function inicioListaDoBloco(lista, bloco = inicioBlocoAberto) {
   return !bloco || bloco === 'todas' ? lista : lista.filter((p) => inicioBlocoDe(p) === bloco);
 }
@@ -407,7 +413,7 @@ function inicioListaHeadHtml(lista) {
   const t = inicioTituloLista();
   return `
     <div class="inicio-lista-head">
-      <button type="button" class="inicio-btn" data-inicio-bloco=""><span aria-hidden="true">← </span>Voltar ao Início</button>
+      ${inicioListaNaAgenda() ? '' : '<button type="button" class="inicio-btn" data-inicio-bloco=""><span aria-hidden="true">← </span>Voltar ao Início</button>'}
       <div><h3>${esc(t.title)} <span class="inicio-grupo-cont">${esc(pendTextoTotal(inicioResumo(lista)))}</span></h3><p class="inicio-bloco-sub">${esc(t.sub)}</p></div>
     </div>`;
 }
@@ -698,6 +704,7 @@ function conectarControlesInicio() {
   // "Ver todas" abre a lista do bloco; "Voltar ao Início" fecha.
   document.querySelectorAll('#inicio [data-inicio-bloco]').forEach((btn) => btn.addEventListener('click', () => {
     inicioBlocoAberto = btn.dataset.inicioBloco || '';
+    if (!inicioBlocoAberto && inicioListaNaAgenda() && typeof menuSairDosPrazos === 'function') menuSairDosPrazos();
     if (f) f.situacoes = []; // o filtro rápido de situação é da lista que estava aberta
     renderInicio().then(() => { if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo(0, 0); });
   }));
