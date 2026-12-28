@@ -62,14 +62,18 @@ function macroEtapaAtual(rows) {
   return ordenadas.find((row) => !isFinalizada(row)) || ordenadas[ordenadas.length - 1] || {};
 }
 
+// Caso ainda aberto (em andamento, julgado, em recurso) sem etapa pendente nem
+// tarefa aberta: ninguém está com ele.
+const MACRO_SEM_REGISTRO = 'Sem pendência registrada';
+
 // Pendência do caso, pela definição única (js/pendencias-nucleo.js):
 //   * com pendências: com quem estão ('ANRESF', 'Clube' ou 'ANRESF e Clube');
 //   * sem nenhuma e caso finalizado: 'Sem pendência';
-//   * sem nenhuma e caso ainda aberto: 'Verificar' (ninguém está com o caso).
+//   * sem nenhuma e caso ainda aberto: 'Sem pendência registrada'.
 // `doCaso` é o item de pendenciasPorCaso() daquele caso, ou undefined.
 function macroPendencia(doCaso, statusCasoAtual) {
   if (doCaso && doCaso.total) return doCaso.com;
-  return normStatus(statusCasoAtual).includes('finalizado') ? 'Sem pendência' : 'Verificar';
+  return normStatus(statusCasoAtual).includes('finalizado') ? 'Sem pendência' : MACRO_SEM_REGISTRO;
 }
 
 function macroDataInicial(rows) {
@@ -177,7 +181,7 @@ function macroFiltroAceita(caso) {
   if (macroFiltro === 'finalizado') return normStatus(caso.status).includes('finalizado');
   if (macroFiltro === 'anresf') return caso.pendenciasAnresf > 0;
   if (macroFiltro === 'clube') return caso.pendenciasClube > 0;
-  if (macroFiltro === 'verificar') return caso.pendencia === 'Verificar';
+  if (macroFiltro === 'sem-registro') return caso.pendencia === MACRO_SEM_REGISTRO;
   if (macroFiltro === 'sancao') return caso.sancao && caso.sancao !== '—';
   if (macroFiltro === 'vencido') return caso.vencidas > 0;
   return true;
@@ -283,7 +287,7 @@ function renderMacroKpis(casos) {
   const anresf = casos.filter((caso) => caso.pendenciasAnresf > 0).length;
   const clube = casos.filter((caso) => caso.pendenciasClube > 0).length;
   const vencidos = casos.filter((caso) => caso.vencidas > 0).length;
-  const verificar = casos.filter((caso) => caso.pendencia === 'Verificar').length;
+  const semRegistro = casos.filter((caso) => caso.pendencia === MACRO_SEM_REGISTRO).length;
   const sancoes = casos.filter((caso) => caso.sancao && caso.sancao !== '—').length;
   const itens = (n, um = 'pendência', varios = 'pendências') => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
 
@@ -297,7 +301,7 @@ function renderMacroKpis(casos) {
       ${macroKpiCard('Pendência ANRESF', anresf, 'anresf', 'purple', `casos · ${itens(soma('pendenciasAnresf'))}`)}
       ${macroKpiCard('Pendência Clube', clube, 'clube', 'orange', `casos · ${itens(soma('pendenciasClube'))}`)}
       ${macroKpiCard('Prazos vencidos', vencidos, 'vencido', 'red', `casos · ${itens(soma('vencidas'), 'pendência vencida', 'pendências vencidas')}`)}
-      ${verificar ? macroKpiCard('Verificar', verificar, 'verificar', 'neutral', 'Casos abertos sem nenhuma pendência') : ''}
+      ${semRegistro ? macroKpiCard(MACRO_SEM_REGISTRO, semRegistro, 'sem-registro', 'neutral', 'Casos abertos') : ''}
       ${macroKpiCard('Casos com sanção', sancoes, 'sancao', 'red', 'Sanção registrada')}
     </div>
   `;
@@ -319,7 +323,7 @@ function macroPendenciaPill(pendencia, n = 0) {
   if (pendencia === 'Clube') return `<span class="pill orange">Clube</span>${quantas}`;
   if (pendencia === 'ANRESF e Clube') return `<span class="pill purple">ANRESF</span> <span class="pill orange">Clube</span>${quantas}`;
   if (pendencia === 'Sem pendência') return '<span class="pill green">Sem pendência</span>';
-  return '<span class="pill neutral" title="Caso aberto sem etapa pendente nem tarefa aberta">Verificar</span>';
+  return `<span class="pill neutral" title="Caso aberto sem etapa pendente nem tarefa aberta">${MACRO_SEM_REGISTRO}</span>`;
 }
 
 function macroDiasCell(dias, finalizado) {
@@ -464,9 +468,9 @@ function renderMacroBars(casos) {
   const pendencias = [
     ['ANRESF', casos.filter((caso) => caso.pendencia === 'ANRESF').length, 'purple'],
     ['Clube', casos.filter((caso) => caso.pendencia === 'Clube').length, 'orange'],
-    ['Tarefa pendente', casos.filter((caso) => caso.pendencia === 'Pendente').length, 'gold'],
+    ['ANRESF e Clube', casos.filter((caso) => caso.pendencia === 'ANRESF e Clube').length, 'gold'],
     ['Sem pendência', casos.filter((caso) => caso.pendencia === 'Sem pendência').length, 'green'],
-    ['Verificar', casos.filter((caso) => caso.pendencia === 'Verificar').length, 'blue'],
+    [MACRO_SEM_REGISTRO, casos.filter((caso) => caso.pendencia === MACRO_SEM_REGISTRO).length, 'blue'],
   ];
   const origens = Array.from(macroCountBy(casos, 'origem').entries()).sort((a, b) => b[1] - a[1]).slice(0, 6);
   const series = Array.from(macroCountBy(casos, 'serie').entries()).sort((a, b) => b[1] - a[1]).slice(0, 6);

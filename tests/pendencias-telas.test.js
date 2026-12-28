@@ -89,20 +89,21 @@ test('Processos: mesmos totais, por caso; tarefa aberta conta e etapa futura nã
   assert.equal(soma('vencidas'), TOTAL.vencidas);
   assert.equal(casos.filter((x) => x.vencidas > 0).length, TOTAL.casosVencidos);
   const de = (n) => casos.find((x) => x.caso === String(n));
-  assert.deepEqual(j(casos.map((x) => `${x.caso}:${x.pendencia}`)), ['1:ANRESF', '2:Clube', '3:Clube', '4:ANRESF', '5:ANRESF', '6:Verificar', '7:Sem pendência']);
+  assert.deepEqual(j(casos.map((x) => `${x.caso}:${x.pendencia}`)), ['1:ANRESF', '2:Clube', '3:Clube', '4:ANRESF', '5:ANRESF', '6:Sem pendência registrada', '7:Sem pendência']);
   assert.equal(de(1).proximoPrazo, br(-4), 'o prazo de uma etapa futura não é prazo do caso');
   assert.equal(de(2).proximoPrazo, br(6), 'o prazo da tarefa aberta é o prazo do caso');
   assert.equal(de(4).dias, -40, 'julgado com tarefa vencida aparece vencido');
   assert.deepEqual(j([de(5).pendencias, de(5).proximoPrazo]), [2, br(3)]);
   assert.deepEqual(j([de(6).proximoPrazo, de(6).dias, de(7).dias]), ['—', null, null]);
-  // Cartões: casos primeiro, pendências ao lado; "Verificar" só aparece porque sobrou caso nele
+  // Cartões: casos primeiro, pendências ao lado; "Sem pendência registrada" só aparece porque sobrou caso nele
   const html = c.renderMacroKpis(casos);
   const cartao = (rotulo) => html.match(new RegExp(`<strong class="kpi-value">([^<]*)</strong>\\s*<span class="kpi-label">${rotulo}</span>\\s*<small class="kpi-sub">([^<]*)</small>`)).slice(1);
   assert.deepEqual(cartao('Pendência ANRESF'), ['3', 'casos · 4 pendências']);
   assert.deepEqual(cartao('Pendência Clube'), ['2', 'casos · 2 pendências']);
   assert.deepEqual(cartao('Prazos vencidos'), ['3', 'casos · 3 pendências vencidas']);
-  assert.deepEqual(cartao('Verificar'), ['1', 'Casos abertos sem nenhuma pendência']);
-  assert.ok(!c.renderMacroKpis(casos.filter((x) => x.pendencia !== 'Verificar')).includes('Verificar'), 'sem caso em Verificar, o cartão some');
+  assert.deepEqual(cartao('Sem pendência registrada'), ['1', 'Casos abertos']);
+  assert.ok(!c.renderMacroKpis(casos.filter((x) => x.pendencia !== 'Sem pendência registrada')).includes('Sem pendência registrada'), 'sem caso nesse grupo, o cartão some');
+  assert.ok(!fs.readFileSync('js/panels/macro.js', 'utf8').includes('Verificar'), 'o nome antigo saiu');
 });
 
 test('Processos: o prazo de regularização da sanção não entra mais como prazo do caso', () => {
