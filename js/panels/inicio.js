@@ -1,11 +1,13 @@
-// Painel inicial (Início): as pendências do usuário logado, com os filtros
-// do antigo painel Prazos críticos (os dois foram unificados aqui).
-// A lista aparece em COLUNAS (tabela) ou em cartões; ver "visão em colunas".
-// - Analista: vê apenas as pendências cujo Responsável casa com o seu nome/e-mail.
-// - Gestor e Administrador: veem TODAS, com filtro por responsável e "Só as minhas".
+// Painel inicial (Início): o que precisa de atenção, em BLOCOS de até dez
+// linhas (ver "blocos do Início"). "Ver todas" abre a lista completa do bloco,
+// em COLUNAS (tabela) ou em cartões, com os filtros do antigo painel Prazos
+// críticos, que ficam recolhidos.
+// - Administrador e Gestor: abrem na visão da EQUIPE, com a contagem por
+//   responsável. Demais perfis: abrem em "SÓ AS MINHAS" (as pendências cujo
+//   Responsável casa com o nome/e-mail de quem está logado). Todos podem trocar.
 //
-// "Pendência" = tarefa em aberto (não finalizada) + etapa com status
-// "Pendente ANRESF". Os dados vêm do motor em js/panels/pendencias.js
+// "Pendência" = etapa "Pendente ANRESF" ou "Pendente Clube" + tarefa em aberto
+// (js/pendencias-nucleo.js). Os registros vêm de js/panels/pendencias.js
 // (tarefasCriticas/etapasCriticas) e os filtros são prazosFiltros.
 
 const INICIO_GRUPOS = [
@@ -49,6 +51,8 @@ function pendenciasTodas() {
   return registros.map((r) => ({
     registro: r,
     tipo: r.tipoPrazo,
+    dono: r.donoPrazo || '',
+    prazoDoClube: r.prazoDoClubePrazo || '',
     etapaId: r.etapa_id,
     numero: r.numeroCasoPrazo,
     responsavel: r.responsavelPrazo,
@@ -78,10 +82,22 @@ function inicioFiltroAceita(p, { gestor, responsavel = 'todos', origem = 'todas'
   return true;
 }
 
-// O que o perfil pode ver, antes dos filtros da tela (analista: só o seu).
+// De quem são as pendências na tela: 'equipe' (todas) ou 'minhas'. Sem
+// escolha, vale o padrão do perfil: Administrador e Gestor abrem na equipe;
+// os demais, em "só as minhas". A escolha fica lembrada no navegador.
+const INICIO_ESCOPO_STORAGE = 'anresf.inicio.escopo';
+let inicioEscopoEscolhido = '';
+try { if (typeof localStorage !== 'undefined') inicioEscopoEscolhido = localStorage.getItem(INICIO_ESCOPO_STORAGE) || ''; } catch (erro) { /* sem armazenamento: vale o padrão do perfil */ }
+function inicioEscopo() {
+  if (inicioEscopoEscolhido === 'equipe' || inicioEscopoEscolhido === 'minhas') return inicioEscopoEscolhido;
+  return typeof ehGestorOuAdmin === 'function' && ehGestorOuAdmin() ? 'equipe' : 'minhas';
+}
+
+// O que está no escopo, antes dos filtros da tela ("só as minhas": só o que é
+// de quem está logado).
 function pendenciasDoPerfil(todas = pendenciasTodas()) {
-  const gestor = typeof ehGestorOuAdmin === 'function' && ehGestorOuAdmin();
-  return todas.filter((p) => inicioFiltroAceita(p, { gestor, ehMinha: pendenciaDoUsuario }));
+  const equipe = inicioEscopo() === 'equipe';
+  return todas.filter((p) => inicioFiltroAceita(p, { gestor: equipe, ehMinha: pendenciaDoUsuario }));
 }
 
 function pendenciasVisiveis(todas = pendenciasTodas()) {
@@ -104,6 +120,69 @@ function agruparPendencias(lista) {
   return grupos;
 }
 
+// ---------- blocos do Início ----------
+// Cada pendência cai em UM bloco, nesta ordem (a soma dos blocos é o total):
+//   rever     vencida há mais de 30 dias, com quem estiver;
+//   clube     está com o clube (prazo de defesa ou de cumprimento correndo,
+//             ou etapa "Pendente Clube");
+//   decisao   está com quem decide (Presidência, Relator, Turma, Plenário ou
+//             Comissão Especial);
+//   urgente   está com a equipe (UT) e venceu há até 30 dias, vence hoje ou
+//             nos próximos 7 dias;
+//   no-prazo  está com a equipe, com prazo além de 7 dias ou sem prazo.
+// Na tela: urgente, clube e decisao são os três blocos; rever fica num grupo
+// recolhido e no-prazo, numa linha com o total.
+const INICIO_DIAS_URGENTE = 7;
+const INICIO_DIAS_REVER = 30;
+const INICIO_BLOCO_LINHAS = 10;
+const INICIO_BLOCOS = [
+  { key: 'urgente', title: 'Venceu ou vence em 7 dias', sub: 'Com a equipe: vencidas há até 30 dias, de hoje e dos próximos 7 dias' },
+  { key: 'clube', title: 'Aguardando o clube', sub: 'Prazo de defesa ou de cumprimento correndo, ou etapa com o clube' },
+  { key: 'decisao', title: 'Aguardando decisão', sub: 'Presidência, Relator, Turma, Plenário ou Comissão Especial' },
+  { key: 'rever', title: 'Rever ou encerrar', sub: 'Vencidas há mais de 30 dias' },
+  { key: 'no-prazo', title: 'Com a equipe, no prazo', sub: 'Prazo além de 7 dias ou sem prazo' },
+];
+const INICIO_BLOCOS_PRINCIPAIS = ['urgente', 'clube', 'decisao'];
+
+function inicioBlocoDe(p) {
+  const dias = Number.isFinite(p.dias) ? p.dias : null;
+  if (dias !== null && dias < -INICIO_DIAS_REVER) return 'rever';
+  if (p.dono === 'Clube') return 'clube';
+  if (p.dono && p.dono !== 'UT') return 'decisao';
+  if (dias !== null && dias <= INICIO_DIAS_URGENTE) return 'urgente';
+  return 'no-prazo';
+}
+
+// Por prazo: o mais antigo primeiro; sem prazo no fim; empate pelo nº do caso.
+function inicioPorPrazo(a, b) {
+  const da = Number.isFinite(a.dias) ? a.dias : Number.MAX_SAFE_INTEGER;
+  const db = Number.isFinite(b.dias) ? b.dias : Number.MAX_SAFE_INTEGER;
+  return (da - db) || compararCaso(String(a.numero || ''), String(b.numero || ''));
+}
+
+// { urgente: [...], clube: [...], decisao: [...], rever: [...], 'no-prazo': [...] }
+function inicioBlocos(lista) {
+  const blocos = {};
+  INICIO_BLOCOS.forEach((b) => { blocos[b.key] = []; });
+  lista.forEach((p) => blocos[inicioBlocoDe(p)].push(p));
+  Object.keys(blocos).forEach((k) => blocos[k].sort(inicioPorPrazo));
+  return blocos;
+}
+
+// Contagem por responsável, com as mesmas colunas dos blocos. Quem tem mais
+// coisa vencida ou vencendo vem primeiro.
+function inicioPorResponsavel(lista) {
+  const mapa = new Map();
+  lista.forEach((p) => {
+    const nome = p.responsavel || 'Não definido';
+    if (!mapa.has(nome)) mapa.set(nome, { responsavel: nome, total: 0, urgente: 0, clube: 0, decisao: 0, rever: 0, 'no-prazo': 0 });
+    const linha = mapa.get(nome);
+    linha.total += 1;
+    linha[inicioBlocoDe(p)] += 1;
+  });
+  return Array.from(mapa.values()).sort((a, b) => ((b.urgente + b.rever) - (a.urgente + a.rever)) || (b.total - a.total) || compararCaso(a.responsavel, b.responsavel));
+}
+
 // Totais de uma lista da tela, com os dois números (pendências e casos).
 function inicioResumo(lista) {
   const casos = (l) => new Set(l.map((p) => String(p.numero))).size;
@@ -111,15 +190,22 @@ function inicioResumo(lista) {
   return { pendencias: lista.length, casos: casos(lista), vencidas: vencidas.length, casosVencidos: casos(vencidas) };
 }
 
-// `lista`: o que está na tela (perfil e filtros); `total`: quantas pendências a
+// Seletor de escopo: de quem são as pendências na tela.
+function inicioEscopoHtml() {
+  const atual = inicioEscopo();
+  const botao = (id, rotulo, dica) => `<button type="button" class="${atual === id ? 'ativa' : ''}" data-inicio-escopo="${id}" aria-pressed="${atual === id}" title="${esc(dica)}">${rotulo}</button>`;
+  return `<div class="inicio-vistas inicio-escopo" role="group" aria-label="De quem são as pendências">${botao('minhas', 'Só as minhas', 'As pendências em que você é o responsável')}${botao('equipe', 'Equipe', 'As pendências de toda a equipe')}</div>`;
+}
+
+// `lista`: o que está na tela (escopo e filtros); `total`: quantas pendências a
 // equipe toda tem. Os totais da equipe ficam na faixa logo abaixo; a saudação
 // só repete números quando a lista da tela é um recorte.
 function inicioRenderHero(lista, total = lista.length) {
-  const gestor = typeof ehGestorOuAdmin === 'function' && ehGestorOuAdmin();
+  const equipe = inicioEscopo() === 'equipe';
   const nome = (typeof nomeAtual === 'function' && nomeAtual()) || 'usuário';
   const papel = typeof perfilLabel === 'function' ? perfilLabel() : 'Analista';
-  const saudacao = gestor
-    ? 'Estas são todas as pendências em aberto da equipe.'
+  const saudacao = equipe
+    ? 'Estas são as pendências em aberto da equipe.'
     : 'Estas são as suas pendências em aberto.';
   const resumo = inicioResumo(lista);
   return `
@@ -127,8 +213,9 @@ function inicioRenderHero(lista, total = lista.length) {
       <div>
         <p class="inicio-eyebrow">Painel inicial · ${esc(papel)}</p>
         <h2 class="inicio-title">Olá, ${esc(nome)}</h2>
-        <p class="inicio-lead">${esc(saudacao)}${lista.length === total ? '' : ` Na lista abaixo: <strong>${esc(pendTextoTotal(resumo))}</strong>${resumo.pendencias ? `, ${esc(pendTextoVencidas(resumo))}` : ''}.`}</p>
+        <p class="inicio-lead">${esc(saudacao)}${lista.length === total ? '' : ` ${equipe ? 'Com os filtros' : 'Com você'}: <strong>${resumo.pendencias ? esc(pendTextoTotal(resumo)) : 'nenhuma pendência'}</strong>${resumo.pendencias ? `, ${esc(pendTextoVencidas(resumo))}` : ''}.`}</p>
       </div>
+      ${inicioEscopoHtml()}
     </section>
   `;
 }
@@ -152,15 +239,128 @@ function inicioRenderKpis(grupos) {
 }
 
 // Filtros do antigo painel Prazos críticos (multi-seleção, janela, chips).
-// As opções vêm do que o perfil pode ver, para não oferecer valor que zera a tela.
+// Ficam RECOLHIDOS: a barra mostra só o botão "Filtros" e quantos estão ativos.
+// As opções vêm do que está no escopo, para não oferecer valor que zera a tela.
+let inicioFiltrosAbertos = false;
+function inicioFiltrosAtivos(f = typeof prazosFiltros !== 'undefined' ? prazosFiltros : null) {
+  if (!f) return 0;
+  return ['situacoes', 'responsaveis', 'clubes', 'origens', 'series', 'etapas', 'tipos', 'processos'].reduce((n, campo) => n + (f[campo] || []).length, 0) + (f.janela && f.janela !== 'todas' ? 1 : 0);
+}
 function inicioRenderFiltro(doPerfil, totalFiltrado) {
-  const gestor = typeof ehGestorOuAdmin === 'function' && ehGestorOuAdmin();
-  if (typeof renderPrazosFiltros !== 'function') return '';
-  return renderPrazosFiltros(doPerfil.map((p) => p.registro), totalFiltrado, { gestor });
+  if (typeof renderPrazosFiltros !== 'function' || !inicioFiltrosAbertos) return '';
+  return renderPrazosFiltros(doPerfil.map((p) => p.registro), totalFiltrado, { gestor: inicioEscopo() === 'equipe', minhas: false });
+}
+// Barra do Início: o botão dos filtros e, nos blocos, a lista completa e o Excel.
+function inicioBarraHtml(total, { blocos = true } = {}) {
+  const ativos = inicioFiltrosAtivos();
+  const filtros = `<button type="button" class="inicio-btn${inicioFiltrosAbertos ? ' ativa' : ''}" data-inicio-filtros aria-expanded="${inicioFiltrosAbertos}">Filtros${ativos ? ` <b>${ativos}</b>` : ''} <span aria-hidden="true">${inicioFiltrosAbertos ? '▴' : '▾'}</span></button>`;
+  const limpar = ativos ? '<button type="button" class="inicio-btn-link" data-inicio-limpar>Limpar filtros</button>' : '';
+  const todas = blocos && total ? `<button type="button" class="inicio-btn" data-inicio-bloco="todas" title="A lista completa, em colunas ou cartões">Todas as pendências <b>${total}</b></button>` : '';
+  const excel = blocos && total ? '<button type="button" class="inicio-exportar" data-inicio-exportar title="Baixa as pendências que estão na tela, com o escopo e os filtros atuais">Exportar Excel</button>' : '';
+  return `<div class="inicio-barra">${filtros}${limpar}${todas}${excel}</div>`;
+}
+
+// ---------- os blocos na tela ----------
+// Uma linha de bloco: o prazo, o caso e o que está pendente. Clicar abre o
+// caso no fluxograma, na etapa.
+function inicioItemHtml(p, { bloco, equipe }) {
+  // Tarefa que marca prazo do clube: diz qual prazo é, antes da etapa.
+  const prazoClube = p.dono === 'Clube' && p.prazoDoClube ? (p.prazoDoClube === 'defesa' ? 'Prazo de defesa' : 'Prazo após a decisão') : '';
+  const oQue = [prazoClube, p.etapaNome, p.detalhe].filter(Boolean).join(' · ');
+  const responsavel = p.responsavel && p.responsavel !== 'Não definido' ? p.responsavel : '';
+  // Aguardando decisão: com quem está; na visão da equipe, de quem é.
+  const quem = bloco === 'decisao' ? [p.dono, responsavel && responsavel !== p.dono ? responsavel : ''].filter(Boolean).join(' · ') : (equipe ? (responsavel || 'Sem responsável') : '');
+  return `
+    <button type="button" class="inicio-item ${p.grupo}" data-etapa-id="${esc(p.etapaId)}" data-numero="${esc(p.numero)}" title="Abrir no fluxograma">
+      <span class="inicio-item-prazo"><span class="inicio-card-dias ${p.grupo}">${esc(inicioDiasLabel(p.dias))}</span>${p.prazoBr && p.prazoBr !== '—' ? `<small>${esc(p.prazoBr)}</small>` : ''}</span>
+      <span class="inicio-item-corpo"><b>Caso ${esc(p.numero)} · ${esc(inicioNomeCaso(p))}</b><span class="inicio-item-oque" title="${esc(oQue)}">${esc(oQue)}</span></span>
+      ${quem ? `<span class="inicio-item-quem">${esc(quem)}</span>` : ''}
+    </button>`;
+}
+
+// Um bloco: título, os dois números, até dez linhas e "ver todas".
+function inicioBlocoHtml(bloco, lista, equipe) {
+  const resumo = inicioResumo(lista);
+  const linhas = lista.slice(0, INICIO_BLOCO_LINHAS).map((p) => inicioItemHtml(p, { bloco: bloco.key, equipe })).join('');
+  const resto = lista.length - Math.min(lista.length, INICIO_BLOCO_LINHAS);
+  const verTodas = lista.length ? `<button type="button" class="inicio-ver-todas" data-inicio-bloco="${esc(bloco.key)}">${resto > 0 ? `Ver todas as ${lista.length}` : 'Abrir a lista'}<span aria-hidden="true"> →</span></button>` : '';
+  return `
+    <section class="inicio-bloco ${esc(bloco.key)}" data-inicio-bloco-card="${esc(bloco.key)}" data-inicio-bloco-total="${lista.length}">
+      <header class="inicio-bloco-head">
+        <h3>${esc(bloco.title)}</h3>
+        <p class="inicio-bloco-num">${lista.length ? `<b>${lista.length}</b> ${lista.length === 1 ? 'pendência' : 'pendências'} em ${esc(pendPlural(resumo.casos, 'caso', 'casos'))}` : 'Nenhuma pendência'}</p>
+        <p class="inicio-bloco-sub">${esc(bloco.sub)}</p>
+      </header>
+      <div class="inicio-bloco-lista">${linhas || '<p class="inicio-bloco-vazio">Nada aqui no momento.</p>'}</div>
+      ${verTodas ? `<footer class="inicio-bloco-foot">${resto > 0 ? `<span>Mostrando as ${INICIO_BLOCO_LINHAS} de prazo mais próximo</span>` : '<span></span>'}${verTodas}</footer>` : ''}
+    </section>`;
+}
+
+// "Rever ou encerrar" (recolhido) e a linha do que está com a equipe no prazo.
+let inicioReverAberto = false;
+function inicioMaisHtml(blocos, equipe) {
+  const def = (key) => INICIO_BLOCOS.find((b) => b.key === key);
+  const partes = [];
+  const noPrazo = blocos['no-prazo'];
+  if (noPrazo.length) {
+    partes.push(`<p class="inicio-mais-linha"><b>${esc(def('no-prazo').title)}</b> <span>${esc(pendTextoTotal(inicioResumo(noPrazo)))}, com prazo além de 7 dias ou sem prazo.</span> <button type="button" class="inicio-ver-todas" data-inicio-bloco="no-prazo">Ver<span aria-hidden="true"> →</span></button></p>`);
+  }
+  const rever = blocos.rever;
+  if (rever.length) {
+    const resto = rever.length - Math.min(rever.length, INICIO_BLOCO_LINHAS);
+    partes.push(`
+      <details class="inicio-rever" data-inicio-rever data-inicio-bloco-total="${rever.length}"${inicioReverAberto ? ' open' : ''}>
+        <summary><b>${esc(def('rever').title)}</b> <span>${esc(pendTextoTotal(inicioResumo(rever)))} com atraso de mais de ${INICIO_DIAS_REVER} dias. Não entram no bloco de vencidas.</span></summary>
+        <div class="inicio-bloco-lista">${rever.slice(0, INICIO_BLOCO_LINHAS).map((p) => inicioItemHtml(p, { bloco: 'rever', equipe })).join('')}</div>
+        <footer class="inicio-bloco-foot"><span>${resto > 0 ? `Mostrando as ${INICIO_BLOCO_LINHAS} mais antigas` : ''}</span><button type="button" class="inicio-ver-todas" data-inicio-bloco="rever">${resto > 0 ? `Ver todas as ${rever.length}` : 'Abrir a lista'}<span aria-hidden="true"> →</span></button></footer>
+      </details>`);
+  }
+  return partes.length ? `<section class="inicio-mais">${partes.join('')}</section>` : '';
+}
+
+// Visão da equipe: quantas pendências cada responsável tem, pelas colunas dos
+// blocos. Clicar no nome filtra a tela por aquela pessoa (clicar de novo desfaz).
+function inicioResponsaveisHtml(linhas, filtrados = []) {
+  if (!linhas.length) return '';
+  const colunas = [['urgente', 'Venceu ou vence em 7 dias'], ['clube', 'Aguardando o clube'], ['decisao', 'Aguardando decisão'], ['rever', 'Rever ou encerrar'], ['no-prazo', 'No prazo']];
+  const num = (n, cls = '') => (n ? `<td class="num ${cls}">${n}</td>` : '<td class="num zero">—</td>');
+  const total = (campo) => linhas.reduce((t, l) => t + l[campo], 0);
+  const corpo = linhas.map((l) => `
+    <tr class="${filtrados.includes(l.responsavel) ? 'ativa' : ''}">
+      <th scope="row"><button type="button" data-inicio-responsavel="${esc(l.responsavel)}" aria-pressed="${filtrados.includes(l.responsavel)}" title="Mostrar só as pendências de ${esc(l.responsavel)}">${esc(l.responsavel)}</button></th>
+      ${colunas.map(([campo]) => num(l[campo], campo)).join('')}${num(l.total, 'total')}
+    </tr>`).join('');
+  return `
+    <section class="inicio-resp" data-inicio-resp>
+      <header class="inicio-bloco-head"><h3>Por responsável</h3><p class="inicio-bloco-sub">Pendências de cada pessoa, pelos mesmos grupos acima. Clique num nome para ver só as dela.</p></header>
+      <div class="inicio-tabela-rolagem"><table class="inicio-resp-tabela">
+        <thead><tr><th scope="col">Responsável</th>${colunas.map(([, rotulo]) => `<th scope="col" class="num">${esc(rotulo)}</th>`).join('')}<th scope="col" class="num">Total</th></tr></thead>
+        <tbody>${corpo}</tbody>
+        <tfoot><tr><th scope="row">Total</th>${colunas.map(([campo]) => num(total(campo))).join('')}${num(total('total'), 'total')}</tr></tfoot>
+      </table></div>
+    </section>`;
+}
+
+// A tela de blocos inteira. `paraResponsaveis`: a lista sem o filtro de
+// responsável, para a contagem continuar mostrando todas as pessoas.
+function inicioBlocosHtml(visiveis, paraResponsaveis = visiveis) {
+  const equipe = inicioEscopo() === 'equipe';
+  if (!visiveis.length) {
+    return `
+      <section class="inicio-vazio">
+        <div class="inicio-vazio-emoji">✅</div>
+        <h3>Tudo em dia!</h3>
+        <p>${equipe ? 'Não há pendências em aberto com estes filtros.' : 'Você não tem pendências em aberto no momento. Em "Equipe" aparecem as de todos.'}</p>
+      </section>`;
+  }
+  const blocos = inicioBlocos(visiveis);
+  const principais = INICIO_BLOCOS.filter((b) => INICIO_BLOCOS_PRINCIPAIS.includes(b.key)).map((b) => inicioBlocoHtml(b, blocos[b.key], equipe)).join('');
+  const filtrados = (typeof prazosFiltros !== 'undefined' && prazosFiltros.responsaveis) || [];
+  return `<div class="inicio-blocos">${principais}</div>${inicioMaisHtml(blocos, equipe)}${equipe ? inicioResponsaveisHtml(inicioPorResponsavel(paraResponsaveis), filtrados) : ''}`;
 }
 
 function inicioRenderCard(p) {
-  const gestor = typeof ehGestorOuAdmin === 'function' && ehGestorOuAdmin();
+  const gestor = inicioEscopo() === 'equipe';
   const respLinha = gestor
     ? `<span class="inicio-card-resp">Responsável: <strong>${esc(p.responsavel)}</strong></span>`
     : '';
@@ -191,9 +391,29 @@ function inicioRenderCard(p) {
   `;
 }
 
-// ---------- visão em colunas ----------
-// A lista de pendências pode ser vista em COLUNAS (tabela, a visão padrão) ou
-// em CARTÕES. A escolha fica lembrada no navegador.
+// ---------- lista completa (visão em colunas) ----------
+// "Ver todas" num bloco abre a lista completa dele; "Todas as pendências", a
+// de tudo. `inicioBlocoAberto`: '' = a tela de blocos; a chave de um bloco ou
+// 'todas' = a lista.
+let inicioBlocoAberto = '';
+function inicioListaDoBloco(lista, bloco = inicioBlocoAberto) {
+  return !bloco || bloco === 'todas' ? lista : lista.filter((p) => inicioBlocoDe(p) === bloco);
+}
+function inicioTituloLista(bloco = inicioBlocoAberto) {
+  const def = INICIO_BLOCOS.find((b) => b.key === bloco);
+  return def ? { title: def.title, sub: def.sub } : { title: 'Todas as pendências', sub: 'Tudo o que está em aberto, da mais urgente para a menos' };
+}
+function inicioListaHeadHtml(lista) {
+  const t = inicioTituloLista();
+  return `
+    <div class="inicio-lista-head">
+      <button type="button" class="inicio-btn" data-inicio-bloco=""><span aria-hidden="true">← </span>Voltar ao Início</button>
+      <div><h3>${esc(t.title)} <span class="inicio-grupo-cont">${esc(pendTextoTotal(inicioResumo(lista)))}</span></h3><p class="inicio-bloco-sub">${esc(t.sub)}</p></div>
+    </div>`;
+}
+
+// A lista pode ser vista em COLUNAS (tabela, a visão padrão) ou em CARTÕES. A
+// escolha fica lembrada no navegador.
 const INICIO_VISTA_STORAGE = 'anresf.inicio.vista';
 let inicioVista = 'colunas';
 try { if (typeof localStorage !== 'undefined' && localStorage.getItem(INICIO_VISTA_STORAGE) === 'cartoes') inicioVista = 'cartoes'; } catch (erro) { /* sem armazenamento: fica em colunas */ }
@@ -317,10 +537,11 @@ async function exportarInicioExcel(botao) {
   const textoOriginal = botao ? botao.textContent : '';
   if (botao) { botao.disabled = true; botao.textContent = 'Gerando…'; }
   try {
-    const visiveis = pendenciasVisiveis(pendenciasTodas());
+    // Nos blocos: tudo o que está no escopo e nos filtros; na lista de um bloco, só ele.
+    const visiveis = inicioListaDoBloco(pendenciasVisiveis(pendenciasTodas()));
     if (!visiveis.length) { window.alert('Não há pendências para exportar.'); return; }
-    const gestor = typeof ehGestorOuAdmin === 'function' && ehGestorOuAdmin();
-    const filtrado = typeof prazosFiltrosVazios === 'function' && !prazosFiltrosVazios();
+    const gestor = inicioEscopo() === 'equipe';
+    const filtrado = (typeof prazosFiltrosVazios === 'function' && !prazosFiltrosVazios()) || (!!inicioBlocoAberto && inicioBlocoAberto !== 'todas');
     const bytes = montarXlsx(inicioLinhasExport(visiveis, gestor), 'Pendências');
     baixarArquivo(bytes, inicioNomeArquivoExport(filtrado), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   } catch (erro) {
@@ -388,24 +609,42 @@ async function renderInicio() {
   const todas = pendenciasTodas();
   const doPerfil = pendenciasDoPerfil(todas);
   const visiveis = pendenciasVisiveis(todas);
-  // KPIs contam o que o perfil vê, sem os filtros da tela (senão clicar num
-  // KPI zeraria os outros).
-  const grupos = agruparPendencias(visiveis);
-  const gruposKpi = agruparPendencias(doPerfil);
+  const equipe = inicioEscopo() === 'equipe';
+  const topo = `${inicioRenderHero(visiveis, todas.length)}${pendFaixaTotaisHtml(pendencias())}`;
 
-  const gestor = typeof ehGestorOuAdmin === 'function' && ehGestorOuAdmin();
-  // Sem pendências, vale o aviso de "tudo em dia" nas duas visões.
-  const lista = inicioVista === 'colunas' && visiveis.length ? inicioTabelaHtml(visiveis, gestor) : inicioRenderGrupos(grupos);
-  panel.innerHTML = `
-    <div class="inicio-layout">
-      ${inicioRenderHero(visiveis, todas.length)}
-      ${pendFaixaTotaisHtml(pendencias())}
-      ${inicioRenderKpis(gruposKpi)}
-      ${inicioRenderFiltro(doPerfil, visiveis.length)}
-      ${inicioBarraVista(visiveis.length)}
-      ${lista}
-    </div>
-  `;
+  if (!inicioBlocoAberto) {
+    // Tela de blocos. A contagem por responsável ignora o filtro de
+    // responsável, para as outras pessoas continuarem na tabela.
+    const semResponsavel = typeof prazosFiltrosAceitam === 'function'
+      ? doPerfil.filter((p) => prazosFiltrosAceitam(p.registro, { ...prazosFiltros, responsaveis: [] }))
+      : visiveis;
+    panel.innerHTML = `
+      <div class="inicio-layout" data-inicio-vista-atual="blocos">
+        ${topo}
+        ${inicioBarraHtml(visiveis.length)}
+        ${inicioRenderFiltro(doPerfil, visiveis.length)}
+        ${inicioBlocosHtml(visiveis, semResponsavel)}
+      </div>
+    `;
+  } else {
+    // Lista completa de um bloco (ou de tudo), com os filtros e a ordenação.
+    const doBloco = inicioListaDoBloco(doPerfil);
+    const lista = inicioListaDoBloco(visiveis);
+    // KPIs contam o bloco sem os filtros da tela (senão clicar num KPI zeraria os outros).
+    const gruposKpi = agruparPendencias(doBloco);
+    const corpo = inicioVista === 'colunas' && lista.length ? inicioTabelaHtml(lista, equipe) : inicioRenderGrupos(agruparPendencias(lista));
+    panel.innerHTML = `
+      <div class="inicio-layout" data-inicio-vista-atual="lista">
+        ${topo}
+        ${inicioListaHeadHtml(lista)}
+        ${inicioRenderKpis(gruposKpi)}
+        ${inicioBarraHtml(lista.length, { blocos: false })}
+        ${inicioRenderFiltro(doBloco, lista.length)}
+        ${inicioBarraVista(lista.length)}
+        ${corpo}
+      </div>
+    `;
+  }
 
   conectarControlesInicio();
   if (typeof restaurarScrollPainel === 'function') restaurarScrollPainel('inicio');
@@ -442,6 +681,35 @@ function conectarControlesInicio() {
     }));
   }
 
+  // Escopo: "Só as minhas" ou "Equipe".
+  document.querySelectorAll('#inicio [data-inicio-escopo]').forEach((btn) => btn.addEventListener('click', () => {
+    inicioEscopoEscolhido = btn.dataset.inicioEscopo === 'equipe' ? 'equipe' : 'minhas';
+    try { localStorage.setItem(INICIO_ESCOPO_STORAGE, inicioEscopoEscolhido); } catch (erro) { /* a escolha vale só até recarregar */ }
+    // O filtro por responsável só existe na visão da equipe.
+    if (f && inicioEscopoEscolhido === 'minhas') f.responsaveis = [];
+    renderInicio().then(() => document.querySelector(`#inicio [data-inicio-escopo="${inicioEscopoEscolhido}"]`)?.focus());
+  }));
+  // Filtros recolhidos: o botão abre e fecha.
+  document.querySelector('#inicio [data-inicio-filtros]')?.addEventListener('click', () => {
+    inicioFiltrosAbertos = !inicioFiltrosAbertos;
+    renderInicio().then(() => document.querySelector('#inicio [data-inicio-filtros]')?.focus());
+  });
+  document.querySelector('#inicio [data-inicio-limpar]')?.addEventListener('click', () => { if (typeof limparFiltrosPrazos === 'function') limparFiltrosPrazos(); renderInicio(); });
+  // "Ver todas" abre a lista do bloco; "Voltar ao Início" fecha.
+  document.querySelectorAll('#inicio [data-inicio-bloco]').forEach((btn) => btn.addEventListener('click', () => {
+    inicioBlocoAberto = btn.dataset.inicioBloco || '';
+    if (f) f.situacoes = []; // o filtro rápido de situação é da lista que estava aberta
+    renderInicio().then(() => { if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo(0, 0); });
+  }));
+  document.querySelector('#inicio [data-inicio-rever]')?.addEventListener('toggle', (event) => { inicioReverAberto = event.currentTarget.open; });
+  // Contagem por responsável: o nome filtra a tela por aquela pessoa.
+  document.querySelectorAll('#inicio [data-inicio-responsavel]').forEach((btn) => btn.addEventListener('click', () => {
+    if (!f) return;
+    const nome = btn.dataset.inicioResponsavel;
+    f.responsaveis = f.responsaveis.length === 1 && f.responsaveis[0] === nome ? [] : [nome];
+    renderInicio();
+  }));
+
   document.querySelectorAll('#inicio [data-inicio-vista]').forEach((btn) => btn.addEventListener('click', () => {
     inicioVista = btn.dataset.inicioVista === 'cartoes' ? 'cartoes' : 'colunas';
     try { localStorage.setItem(INICIO_VISTA_STORAGE, inicioVista); } catch (erro) { /* a escolha vale só até recarregar */ }
@@ -466,7 +734,7 @@ function conectarControlesInicio() {
     if (navFluxograma && typeof activatePanel === 'function') activatePanel('fluxograma', navFluxograma);
     if (etapaId && typeof abrirDrawerEtapa === 'function') abrirDrawerEtapa(etapaId);
   };
-  document.querySelectorAll('#inicio .inicio-card, #inicio .inicio-linha').forEach((el) => {
+  document.querySelectorAll('#inicio .inicio-card, #inicio .inicio-linha, #inicio .inicio-item').forEach((el) => {
     el.addEventListener('click', () => abrir(el));
     if (el.matches('.inicio-linha')) el.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); abrir(el); } });
   });

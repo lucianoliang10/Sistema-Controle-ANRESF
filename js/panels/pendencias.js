@@ -104,6 +104,8 @@ function tarefasCriticas() {
         grupoPrazo: PRAZO_GRUPO_DA_SITUACAO[p.situacao],
         diasPrazo: p.dias,
         comPrazo: p.com,
+        donoPrazo: p.dono,
+        prazoDoClubePrazo: p.prazoDoClube || '',
       };
     });
 }
@@ -146,6 +148,8 @@ function etapasCriticas() {
         grupoPrazo: PRAZO_GRUPO_DA_SITUACAO[p.situacao],
         diasPrazo: p.dias,
         comPrazo: p.com,
+        donoPrazo: p.dono,
+        prazoDoClubePrazo: p.prazoDoClube || '',
       };
     });
 }
@@ -240,7 +244,9 @@ function renderPrazosChips(filtros = prazosFiltros) {
   return chips.join('');
 }
 
-function renderPrazosFiltros(registros, totalFiltrado, { gestor = true } = {}) {
+// `gestor`: mostra o filtro por responsável. `minhas`: mostra a caixa "Só as
+// minhas" (o Início usa o seletor "Só as minhas / Equipe" no lugar dela).
+function renderPrazosFiltros(registros, totalFiltrado, { gestor = true, minhas = true } = {}) {
   const f = prazosFiltros;
   const situacaoOpts = PRAZO_GROUPS.map((g) => [g.key, g.title]);
   const tipoOpts = PRAZO_TIPOS.map((t) => [t, t]);
@@ -264,7 +270,7 @@ function renderPrazosFiltros(registros, totalFiltrado, { gestor = true } = {}) {
       ${campo('Tipo', prazoMultiSelect('tipos', tipoOpts, f.tipos, 'Tarefas e etapas'))}
       ${campo('Processo', prazoMultiSelect('processos', processoOpts, f.processos, 'Todos'))}
       ${campo('Janela de prazo', `<select id="prazos-janela">${PRAZO_JANELAS.map((j) => `<option value="${j.key}" ${f.janela === j.key ? 'selected' : ''}>${esc(j.label)}</option>`).join('')}</select>`)}
-      ${gestor ? `<label class="deadline-field prazos-toggle"><span class="deadline-label">Minhas pendências</span><span class="prazos-toggle-box"><input id="prazos-somente-minhas" type="checkbox" ${f.somenteMinhas ? 'checked' : ''}><span>Só as minhas</span></span></label>` : ''}
+      ${gestor && minhas ? `<label class="deadline-field prazos-toggle"><span class="deadline-label">Minhas pendências</span><span class="prazos-toggle-box"><input id="prazos-somente-minhas" type="checkbox" ${f.somenteMinhas ? 'checked' : ''}><span>Só as minhas</span></span></label>` : ''}
       <div class="prazos-filtros-foot">
         <div class="prazos-chips">${chips || '<span class="quick-filter-note">Nenhum filtro ativo.</span>'}</div>
         <div class="prazos-filtros-resumo">
