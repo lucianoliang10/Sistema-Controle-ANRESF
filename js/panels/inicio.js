@@ -256,9 +256,10 @@ function inicioBarraHtml(total, { blocos = true } = {}) {
   const ativos = inicioFiltrosAtivos();
   const filtros = `<button type="button" class="inicio-btn${inicioFiltrosAbertos ? ' ativa' : ''}" data-inicio-filtros aria-expanded="${inicioFiltrosAbertos}">Filtros${ativos ? ` <b>${ativos}</b>` : ''} <span aria-hidden="true">${inicioFiltrosAbertos ? '▴' : '▾'}</span></button>`;
   const limpar = ativos ? '<button type="button" class="inicio-btn-link" data-inicio-limpar>Limpar filtros</button>' : '';
-  const todas = blocos && total ? `<button type="button" class="inicio-btn" data-inicio-bloco="todas" title="A lista completa, em colunas ou cartões">Todas as pendências <b>${total}</b></button>` : '';
+  // Nos blocos, o seletor leva à lista de tudo, em colunas ou cartões.
+  const vistas = blocos ? inicioSeletorVistaHtml('blocos', { blocos: true }) : '';
   const excel = blocos && total ? '<button type="button" class="inicio-exportar" data-inicio-exportar title="Baixa as pendências que estão na tela, com o escopo e os filtros atuais">Exportar Excel</button>' : '';
-  return `<div class="inicio-barra">${filtros}${limpar}${todas}${excel}</div>`;
+  return `<div class="inicio-barra">${vistas}${filtros}${limpar}${excel}</div>`;
 }
 
 // ---------- os blocos na tela ----------
@@ -396,10 +397,16 @@ function inicioRenderCard(p) {
 // "Ver todas" num bloco abre a lista completa dele; "Todas as pendências", a
 // de tudo. `inicioBlocoAberto`: '' = a tela de blocos; a chave de um bloco ou
 // 'todas' = a lista.
-let inicioBlocoAberto = '';
+// Como o Início abre: em BLOCOS (padrão) ou direto na LISTA de tudo, em
+// colunas ou cartões. A escolha fica lembrada no navegador.
+const INICIO_MODO_STORAGE = 'anresf.inicio.modo';
+let inicioModo = 'blocos';
+try { if (typeof localStorage !== 'undefined' && localStorage.getItem(INICIO_MODO_STORAGE) === 'lista') inicioModo = 'lista'; } catch (erro) { /* sem armazenamento: fica em blocos */ }
+function inicioBlocoPadrao() { return inicioModo === 'lista' ? 'todas' : ''; }
+let inicioBlocoAberto = inicioBlocoPadrao();
 // Usados pelo menu (Agenda › Prazos abre a lista de tudo; sair dela fecha).
 function inicioAbrirLista(bloco = 'todas') { inicioBlocoAberto = bloco || ''; }
-function inicioFecharLista() { inicioBlocoAberto = ''; }
+function inicioFecharLista() { inicioBlocoAberto = inicioBlocoPadrao(); }
 // A lista foi aberta pela Agenda: o caminho de volta é o menu, não o botão.
 function inicioListaNaAgenda() { return typeof menuPrazosAberto === 'function' && menuPrazosAberto(); }
 function inicioListaDoBloco(lista, bloco = inicioBlocoAberto) {
@@ -413,7 +420,7 @@ function inicioListaHeadHtml(lista) {
   const t = inicioTituloLista();
   return `
     <div class="inicio-lista-head">
-      ${inicioListaNaAgenda() ? '' : '<button type="button" class="inicio-btn" data-inicio-bloco=""><span aria-hidden="true">← </span>Voltar ao Início</button>'}
+      ${inicioListaNaAgenda() || inicioBlocoAberto === 'todas' ? '' : '<button type="button" class="inicio-btn" data-inicio-bloco=""><span aria-hidden="true">← </span>Voltar ao Início</button>'}
       <div><h3>${esc(t.title)} <span class="inicio-grupo-cont">${esc(pendTextoTotal(inicioResumo(lista)))}</span></h3><p class="inicio-bloco-sub">${esc(t.sub)}</p></div>
     </div>`;
 }
@@ -559,14 +566,18 @@ async function exportarInicioExcel(botao) {
 }
 
 // Escolha da visão, o atalho para voltar à ordem por urgência e o Excel.
-function inicioBarraVista(total) {
-  const botao = (id, rotulo) => `<button type="button" class="${inicioVista === id ? 'ativa' : ''}" data-inicio-vista="${id}" aria-pressed="${inicioVista === id}">${rotulo}</button>`;
+// Seletor de visão: Blocos (só no Início), Colunas e Cartões.
+function inicioSeletorVistaHtml(ativa, { blocos = false } = {}) {
+  const botao = (id, rotulo, dica) => `<button type="button" class="${ativa === id ? 'ativa' : ''}" title="${dica}" data-inicio-vista="${id}" aria-pressed="${ativa === id}">${rotulo}</button>`;
+  return `<div class="inicio-vistas" role="group" aria-label="Como ver as pendências">${blocos ? botao('blocos', 'Blocos', 'Três blocos com o que precisa de atenção') : ''}${botao('colunas', 'Colunas', 'Todas as pendências numa tabela')}${botao('cartoes', 'Cartões', 'Todas as pendências em cartões')}</div>`;
+}
+function inicioBarraVista(total, { blocos = false } = {}) {
   const coluna = INICIO_COLUNAS.find((c) => c.id === inicioOrdem.coluna);
   const ordem = inicioVista === 'colunas' && coluna
     ? `<span class="inicio-ordem-nota">Ordenado por ${esc(coluna.rotulo.toLowerCase())}. <button type="button" data-inicio-ordem="">Voltar à ordem por urgência</button></span>`
     : (inicioVista === 'colunas' && total ? '<span class="inicio-ordem-nota">Clique no título de uma coluna para ordenar, e numa linha para abrir o caso.</span>' : '');
   const excel = total ? '<button type="button" class="inicio-exportar" data-inicio-exportar title="Baixa as pendências que estão na tela, com os filtros e a ordem atuais">Exportar Excel</button>' : '';
-  return `<div class="inicio-barra-vista"><div class="inicio-vistas" role="group" aria-label="Como ver as pendências">${botao('colunas', 'Colunas')}${botao('cartoes', 'Cartões')}</div>${ordem}${excel}</div>`;
+  return `<div class="inicio-barra-vista">${inicioSeletorVistaHtml(inicioVista, { blocos })}${ordem}${excel}</div>`;
 }
 
 function inicioRenderGrupos(grupos) {
@@ -646,7 +657,7 @@ async function renderInicio() {
         ${inicioRenderKpis(gruposKpi)}
         ${inicioBarraHtml(lista.length, { blocos: false })}
         ${inicioRenderFiltro(doBloco, lista.length)}
-        ${inicioBarraVista(lista.length)}
+        ${inicioBarraVista(lista.length, { blocos: inicioBlocoAberto === 'todas' && !inicioListaNaAgenda() })}
         ${corpo}
       </div>
     `;
@@ -703,8 +714,9 @@ function conectarControlesInicio() {
   document.querySelector('#inicio [data-inicio-limpar]')?.addEventListener('click', () => { if (typeof limparFiltrosPrazos === 'function') limparFiltrosPrazos(); renderInicio(); });
   // "Ver todas" abre a lista do bloco; "Voltar ao Início" fecha.
   document.querySelectorAll('#inicio [data-inicio-bloco]').forEach((btn) => btn.addEventListener('click', () => {
-    inicioBlocoAberto = btn.dataset.inicioBloco || '';
-    if (!inicioBlocoAberto && inicioListaNaAgenda() && typeof menuSairDosPrazos === 'function') menuSairDosPrazos();
+    const alvo = btn.dataset.inicioBloco || '';
+    if (!alvo && inicioListaNaAgenda() && typeof menuSairDosPrazos === 'function') menuSairDosPrazos();
+    inicioBlocoAberto = alvo || inicioBlocoPadrao();
     if (f) f.situacoes = []; // o filtro rápido de situação é da lista que estava aberta
     renderInicio().then(() => { if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo(0, 0); });
   }));
@@ -718,9 +730,21 @@ function conectarControlesInicio() {
   }));
 
   document.querySelectorAll('#inicio [data-inicio-vista]').forEach((btn) => btn.addEventListener('click', () => {
-    inicioVista = btn.dataset.inicioVista === 'cartoes' ? 'cartoes' : 'colunas';
-    try { localStorage.setItem(INICIO_VISTA_STORAGE, inicioVista); } catch (erro) { /* a escolha vale só até recarregar */ }
-    renderInicio().then(() => document.querySelector(`#inicio [data-inicio-vista="${inicioVista}"]`)?.focus());
+    const escolha = btn.dataset.inicioVista;
+    // Na lista de um bloco ("ver todas") e nos Prazos da Agenda, o seletor só
+    // troca colunas por cartões. No Início, ele também diz como a tela abre.
+    const noInicio = !inicioListaNaAgenda() && (!inicioBlocoAberto || inicioBlocoAberto === 'todas');
+    if (escolha === 'blocos') { inicioModo = 'blocos'; inicioBlocoAberto = ''; }
+    else {
+      inicioVista = escolha === 'cartoes' ? 'cartoes' : 'colunas';
+      if (noInicio) { inicioModo = 'lista'; inicioBlocoAberto = 'todas'; }
+    }
+    try {
+      if (escolha !== 'blocos') localStorage.setItem(INICIO_VISTA_STORAGE, inicioVista);
+      if (noInicio || escolha === 'blocos') localStorage.setItem(INICIO_MODO_STORAGE, inicioModo);
+    } catch (erro) { /* a escolha vale só até recarregar */ }
+    if (f && noInicio) f.situacoes = []; // o filtro rápido dos KPIs é da lista
+    renderInicio().then(() => document.querySelector(`#inicio [data-inicio-vista="${escolha}"]`)?.focus());
   }));
   // Cabeçalho da tabela: primeiro clique ordena, o segundo inverte.
   document.querySelectorAll('#inicio [data-inicio-ordem]').forEach((btn) => btn.addEventListener('click', () => {
