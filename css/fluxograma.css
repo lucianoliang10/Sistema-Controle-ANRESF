@@ -399,6 +399,7 @@
 .acoes-menu>summary:focus-visible{outline:3px solid #C8A850;outline-offset:2px}
 #fluxograma .hero .acoes-menu>summary{width:42px;height:40px;border-radius:12px;font-size:20px}
 .acoes-lista{position:fixed;z-index:60;min-width:210px;max-width:280px;max-height:min(420px,calc(100vh - 16px));overflow:auto;display:flex;flex-direction:column;gap:1px;padding:6px;border:1px solid var(--border,#E2DDD6);border-radius:14px;background:#fff;box-shadow:0 18px 40px rgba(28,26,22,.18)}
+.acoes-lista>*{flex:0 0 auto}
 .acoes-item{display:flex;align-items:center;gap:6px;width:100%;padding:8px 10px 8px 28px;border:0;border-radius:9px;background:none;color:var(--text,#1C1A16);font:inherit;font-size:13px;font-weight:600;text-align:left;white-space:nowrap;cursor:pointer;position:relative}
 .acoes-item:hover:not(:disabled),.acoes-item:focus-visible{background:var(--gold-bg,#F7F1DC);outline:none}
 .acoes-item:disabled{color:var(--dim,#7A7268);opacity:.55;cursor:not-allowed}

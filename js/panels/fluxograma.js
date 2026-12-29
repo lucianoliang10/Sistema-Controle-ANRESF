@@ -2467,7 +2467,11 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined' && typeof w
     aberto.open = false;
     aberto.querySelector('summary')?.focus();
   });
-  window.addEventListener('scroll', () => acoesFecharMenus(), true);
+  // Rolar a página fecha o menu (a lista não acompanha o botão); rolar a própria lista, não.
+  window.addEventListener('scroll', (event) => {
+    if (event.target && event.target.closest && event.target.closest('.acoes-lista')) return;
+    acoesFecharMenus();
+  }, true);
   window.addEventListener('resize', () => acoesFecharMenus());
 }
 
