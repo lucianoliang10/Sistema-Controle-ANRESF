@@ -4,27 +4,28 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sistema Controle ANRESF</title>
-  <meta name="versao" content="2026.12.28-2">
+  <meta name="versao" content="2026.12.28-3">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/fluxograma.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/macro.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/operacional.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/panorama.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/tarefas.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/inicio.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/busca-global.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/indicadores.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/solvencia.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/pilares.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/armazenamento.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/arrecadacao.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/listas.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/sancoes.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/resumo-caso.css?v=2026.12.28-2">
-  <link rel="stylesheet" href="css/auth.css?v=2026.12.28-2">
+  <link rel="stylesheet" href="style.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/fluxograma.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/macro.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/operacional.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/panorama.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/tarefas.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/inicio.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/busca-global.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/indicadores.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/solvencia.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/pilares.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/armazenamento.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/arrecadacao.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/listas.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/sancoes.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/resumo-caso.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/menu.css?v=2026.12.28-3">
+  <link rel="stylesheet" href="css/auth.css?v=2026.12.28-3">
 </head>
 <body>
   <aside class="sidebar" aria-label="Navegação principal">
@@ -34,35 +35,12 @@
       <span class="logo-sub">Fluxograma de Casos</span>
     </div>
     <nav class="side-nav" aria-label="Menu lateral">
-      <button type="button" class="nav-item nav-item-top active" data-panel="inicio" aria-controls="inicio" aria-selected="true"><span class="ico" aria-hidden="true">⌂</span><span>Início</span></button>
-
-      <details class="nav-group" data-nav-group="panoramas">
-        <summary class="nav-section"><span>Panoramas</span><span class="nav-group-seta" aria-hidden="true">⌄</span></summary>
-        <button type="button" class="nav-item" data-panel="panorama" aria-controls="panorama" aria-selected="false"><span class="ico" aria-hidden="true">◈</span><span>Panorama</span></button>
-        <button type="button" class="nav-item" data-panel="dossie" aria-controls="dossie" aria-selected="false"><span class="ico" aria-hidden="true">◎</span><span>Dossiê do clube</span></button>
-      </details>
-
-      <details class="nav-group" data-nav-group="casos">
-        <summary class="nav-section"><span>Casos</span><span class="nav-group-seta" aria-hidden="true">⌄</span></summary>
-        <button type="button" class="nav-item" data-panel="fluxograma" aria-controls="fluxograma" aria-selected="false"><span class="ico" aria-hidden="true">◇</span><span>Fluxograma</span></button>
-        <button type="button" class="nav-item" data-panel="macro" aria-controls="macro" aria-selected="false"><span class="ico" aria-hidden="true">▦</span><span>Processos</span></button>
-        <button type="button" class="nav-item" data-panel="julgamentos" aria-controls="julgamentos" aria-selected="false"><span class="ico" aria-hidden="true">⚑</span><span>Julgamentos</span></button>
-        <button type="button" class="nav-item" data-panel="sancoes" aria-controls="sancoes" aria-selected="false"><span class="ico" aria-hidden="true">⚖</span><span>Sanções</span></button>
-        <button type="button" class="nav-item" data-panel="ids" aria-controls="ids" aria-selected="false"><span class="ico" aria-hidden="true">#</span><span>Controle de IDs</span></button>
-      </details>
-
-      <details class="nav-group" data-nav-group="pilares">
-        <summary class="nav-section"><span>Pilares</span><span class="nav-group-seta" aria-hidden="true">⌄</span></summary>
-        <button type="button" class="nav-item" data-panel="solv-panorama" data-pilar="solvencia" aria-controls="solv-panorama" aria-selected="false"><span class="ico" aria-hidden="true">◉</span><span>Solvência</span></button>
-        <button type="button" class="nav-item" data-panel="ind-resultado" data-pilar="indicadores" aria-controls="ind-resultado" aria-selected="false"><span class="ico" aria-hidden="true">％</span><span>Indicadores</span></button>
-      </details>
-
-      <details class="nav-group" data-nav-group="administracao">
-        <summary class="nav-section"><span>Administração</span><span class="nav-group-seta" aria-hidden="true">⌄</span></summary>
-        <button type="button" class="nav-item" data-panel="arrecadacao" aria-controls="arrecadacao" aria-selected="false"><span class="ico" aria-hidden="true">＄</span><span>Arrecadação</span></button>
-        <button type="button" class="nav-item" data-panel="armazenamento" aria-controls="armazenamento" aria-selected="false"><span class="ico" aria-hidden="true">▣</span><span>Armazenamento</span></button>
-        <button type="button" class="nav-item" data-panel="listas" aria-controls="listas" aria-selected="false"><span class="ico" aria-hidden="true">☰</span><span>Listas suspensas</span></button>
-      </details>
+      <!-- Cinco itens. As telas de cada item são as abas de #secao-abas (js/menu.js). -->
+      <button type="button" class="nav-item nav-item-top active" data-panel="inicio" data-menu="inicio" aria-controls="inicio" aria-selected="true"><span class="ico" aria-hidden="true">⌂</span><span>Início</span></button>
+      <button type="button" class="menu-item" data-menu="casos" aria-controls="secao-abas"><span class="ico" aria-hidden="true">▦</span><span>Casos</span></button>
+      <button type="button" class="menu-item" data-menu="agenda" aria-controls="secao-abas"><span class="ico" aria-hidden="true">⚑</span><span>Agenda</span></button>
+      <button type="button" class="menu-item" data-menu="relatorios" aria-controls="secao-abas"><span class="ico" aria-hidden="true">◈</span><span>Relatórios</span></button>
+      <button type="button" class="menu-item" data-menu="administracao" aria-controls="secao-abas"><span class="ico" aria-hidden="true">☰</span><span>Administração</span></button>
     </nav>
     <div class="side-account">
       <span class="side-account-email" id="auth-email-atual"></span>
@@ -75,6 +53,32 @@
       <h1 class="topbar-title">Início</h1>
       <button type="button" class="topbar-busca" id="busca-global-abrir" aria-label="Buscar caso, etapa ou tarefa (Ctrl+K)"><span class="topbar-busca-texto">⌕&nbsp; Buscar caso, clube, etapa…</span><span class="gb-kbd">Ctrl K</span></button>
     </header>
+
+    <!-- Abas da seção aberta no menu. São os mesmos botões de antes, com os
+         mesmos data-panel: só saíram da barra lateral (js/menu.js). -->
+    <nav class="secao-abas" id="secao-abas" aria-label="Telas da seção" hidden>
+      <div class="secao-lista" data-menu-abas="casos" role="tablist" aria-label="Casos" hidden>
+        <button type="button" class="nav-item" role="tab" data-panel="macro" aria-controls="macro" aria-selected="false"><span class="ico" aria-hidden="true">▦</span><span>Lista de casos</span></button>
+        <button type="button" class="nav-item" role="tab" data-panel="fluxograma" aria-controls="fluxograma" aria-selected="false"><span class="ico" aria-hidden="true">◇</span><span>Página do caso</span></button>
+      </div>
+      <div class="secao-lista" data-menu-abas="agenda" role="tablist" aria-label="Agenda" hidden>
+        <button type="button" class="nav-item" role="tab" data-panel="julgamentos" aria-controls="julgamentos" aria-selected="false"><span class="ico" aria-hidden="true">⚑</span><span>Julgamentos</span></button>
+        <button type="button" class="secao-atalho" role="tab" data-menu-atalho="prazos" aria-controls="inicio" aria-selected="false"><span>Prazos</span></button>
+      </div>
+      <div class="secao-lista" data-menu-abas="relatorios" role="tablist" aria-label="Relatórios" hidden>
+        <button type="button" class="nav-item" role="tab" data-panel="panorama" aria-controls="panorama" aria-selected="false"><span class="ico" aria-hidden="true">◈</span><span>Panorama</span></button>
+        <button type="button" class="nav-item" role="tab" data-panel="sancoes" aria-controls="sancoes" aria-selected="false"><span class="ico" aria-hidden="true">⚖</span><span>Sanções</span></button>
+        <button type="button" class="nav-item" role="tab" data-panel="arrecadacao" aria-controls="arrecadacao" aria-selected="false"><span class="ico" aria-hidden="true">＄</span><span>Arrecadação</span></button>
+        <button type="button" class="nav-item" role="tab" data-panel="dossie" aria-controls="dossie" aria-selected="false"><span class="ico" aria-hidden="true">◎</span><span>Dossiê do clube</span></button>
+        <button type="button" class="nav-item" role="tab" data-panel="solv-panorama" data-pilar="solvencia" aria-controls="solv-panorama" aria-selected="false"><span class="ico" aria-hidden="true">◉</span><span>Solvência</span></button>
+        <button type="button" class="nav-item" role="tab" data-panel="ind-resultado" data-pilar="indicadores" aria-controls="ind-resultado" aria-selected="false"><span class="ico" aria-hidden="true">％</span><span>Indicadores</span></button>
+      </div>
+      <div class="secao-lista" data-menu-abas="administracao" role="tablist" aria-label="Administração" hidden>
+        <button type="button" class="nav-item" role="tab" data-panel="ids" aria-controls="ids" aria-selected="false"><span class="ico" aria-hidden="true">#</span><span>Controle de IDs</span></button>
+        <button type="button" class="nav-item" role="tab" data-panel="listas" aria-controls="listas" aria-selected="false"><span class="ico" aria-hidden="true">☰</span><span>Listas suspensas</span></button>
+        <button type="button" class="nav-item" role="tab" data-panel="armazenamento" aria-controls="armazenamento" aria-selected="false"><span class="ico" aria-hidden="true">▣</span><span>Armazenamento</span></button>
+      </div>
+    </nav>
 
     <nav class="pilar-abas" id="pilar-abas" aria-label="Abas" hidden></nav>
 
@@ -198,48 +202,49 @@
     </div>
   </div>
 
-  <script src="js/auth.js?v=2026.12.28-2"></script>
-  <script src="script.js?v=2026.12.28-2"></script>
-  <script src="js/pendencias-nucleo.js?v=2026.12.28-2"></script>
-  <script src="js/id-etapa.js?v=2026.12.28-2"></script>
-  <script src="js/anexos.js?v=2026.12.28-2"></script>
-  <script src="js/exportar-excel.js?v=2026.12.28-2"></script>
-  <script src="js/prazo-calculo.js?v=2026.12.28-2"></script>
-  <script src="js/prazo-etapa.js?v=2026.12.28-2"></script>
-  <script src="js/sugestoes-etapa.js?v=2026.12.28-2"></script>
-  <script src="js/sancao-categorias.js?v=2026.12.28-2"></script>
-  <script src="js/sancao-lista.js?v=2026.12.28-2"></script>
-  <script src="js/arrecadacao.js?v=2026.12.28-2"></script>
-  <script src="js/panels/sancoes-caso.js?v=2026.12.28-2"></script>
-  <script src="js/panels/fluxograma.js?v=2026.12.28-2"></script>
-  <script src="js/panels/tarefas.js?v=2026.12.28-2"></script>
-  <script src="js/panels/macro.js?v=2026.12.28-2"></script>
-  <script src="js/panels/pendencias.js?v=2026.12.28-2"></script>
-  <script src="js/panels/operacional.js?v=2026.12.28-2"></script>
-  <script src="js/sancao-estruturada.js?v=2026.12.28-2"></script>
-  <script src="js/sancao-cobranca.js?v=2026.12.28-2"></script>
-  <script src="js/panels/sancoes.js?v=2026.12.28-2"></script>
-  <script src="js/panels/sancoes-cobranca.js?v=2026.12.28-2"></script>
-  <script src="js/resumo-caso.js?v=2026.12.28-2"></script>
-  <script src="js/panels/panorama.js?v=2026.12.28-2"></script>
-  <script src="js/panels/panorama-ritos.js?v=2026.12.28-2"></script>
-  <script src="js/panels/panorama-prazos.js?v=2026.12.28-2"></script>
-  <script src="js/panels/inicio.js?v=2026.12.28-2"></script>
-  <script src="js/indicadores-formulas.js?v=2026.12.28-2"></script>
-  <script src="js/xlsx-leitor.js?v=2026.12.28-2"></script>
-  <script src="js/panels/indicadores.js?v=2026.12.28-2"></script>
-  <script src="js/panels/indicadores-base.js?v=2026.12.28-2"></script>
-  <script src="js/solvencia.js?v=2026.12.28-2"></script>
-  <script src="js/solvencia-elenco.js?v=2026.12.28-2"></script>
-  <script src="js/panels/solvencia.js?v=2026.12.28-2"></script>
-  <script src="js/panels/solvencia-elenco.js?v=2026.12.28-2"></script>
-  <script src="js/panels/armazenamento.js?v=2026.12.28-2"></script>
-  <script src="js/panels/arrecadacao.js?v=2026.12.28-2"></script>
-  <script src="js/panels/listas.js?v=2026.12.28-2"></script>
-  <script src="js/panels/sancoes-migracao.js?v=2026.12.28-2"></script>
-  <script src="js/busca-global.js?v=2026.12.28-2"></script>
-  <script src="js/auto-refresh.js?v=2026.12.28-2"></script>
-  <script src="js/caso-visitado.js?v=2026.12.28-2"></script>
-  <script src="js/panels/pilares.js?v=2026.12.28-2"></script>
+  <script src="js/auth.js?v=2026.12.28-3"></script>
+  <script src="script.js?v=2026.12.28-3"></script>
+  <script src="js/pendencias-nucleo.js?v=2026.12.28-3"></script>
+  <script src="js/id-etapa.js?v=2026.12.28-3"></script>
+  <script src="js/anexos.js?v=2026.12.28-3"></script>
+  <script src="js/exportar-excel.js?v=2026.12.28-3"></script>
+  <script src="js/prazo-calculo.js?v=2026.12.28-3"></script>
+  <script src="js/prazo-etapa.js?v=2026.12.28-3"></script>
+  <script src="js/sugestoes-etapa.js?v=2026.12.28-3"></script>
+  <script src="js/sancao-categorias.js?v=2026.12.28-3"></script>
+  <script src="js/sancao-lista.js?v=2026.12.28-3"></script>
+  <script src="js/arrecadacao.js?v=2026.12.28-3"></script>
+  <script src="js/panels/sancoes-caso.js?v=2026.12.28-3"></script>
+  <script src="js/panels/fluxograma.js?v=2026.12.28-3"></script>
+  <script src="js/panels/tarefas.js?v=2026.12.28-3"></script>
+  <script src="js/panels/macro.js?v=2026.12.28-3"></script>
+  <script src="js/panels/pendencias.js?v=2026.12.28-3"></script>
+  <script src="js/panels/operacional.js?v=2026.12.28-3"></script>
+  <script src="js/sancao-estruturada.js?v=2026.12.28-3"></script>
+  <script src="js/sancao-cobranca.js?v=2026.12.28-3"></script>
+  <script src="js/panels/sancoes.js?v=2026.12.28-3"></script>
+  <script src="js/panels/sancoes-cobranca.js?v=2026.12.28-3"></script>
+  <script src="js/resumo-caso.js?v=2026.12.28-3"></script>
+  <script src="js/panels/panorama.js?v=2026.12.28-3"></script>
+  <script src="js/panels/panorama-ritos.js?v=2026.12.28-3"></script>
+  <script src="js/panels/panorama-prazos.js?v=2026.12.28-3"></script>
+  <script src="js/panels/inicio.js?v=2026.12.28-3"></script>
+  <script src="js/indicadores-formulas.js?v=2026.12.28-3"></script>
+  <script src="js/xlsx-leitor.js?v=2026.12.28-3"></script>
+  <script src="js/panels/indicadores.js?v=2026.12.28-3"></script>
+  <script src="js/panels/indicadores-base.js?v=2026.12.28-3"></script>
+  <script src="js/solvencia.js?v=2026.12.28-3"></script>
+  <script src="js/solvencia-elenco.js?v=2026.12.28-3"></script>
+  <script src="js/panels/solvencia.js?v=2026.12.28-3"></script>
+  <script src="js/panels/solvencia-elenco.js?v=2026.12.28-3"></script>
+  <script src="js/panels/armazenamento.js?v=2026.12.28-3"></script>
+  <script src="js/panels/arrecadacao.js?v=2026.12.28-3"></script>
+  <script src="js/panels/listas.js?v=2026.12.28-3"></script>
+  <script src="js/panels/sancoes-migracao.js?v=2026.12.28-3"></script>
+  <script src="js/busca-global.js?v=2026.12.28-3"></script>
+  <script src="js/auto-refresh.js?v=2026.12.28-3"></script>
+  <script src="js/caso-visitado.js?v=2026.12.28-3"></script>
+  <script src="js/panels/pilares.js?v=2026.12.28-3"></script>
+  <script src="js/menu.js?v=2026.12.28-3"></script>
 </body>
 </html>

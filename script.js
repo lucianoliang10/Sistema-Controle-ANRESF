@@ -83,32 +83,7 @@ function activatePanel(targetPanelId, selectedItem) {
   const tituloEl = document.querySelector('.topbar-title');
   const rotulo = selectedItem?.querySelector('span:last-child')?.textContent?.trim();
   if (tituloEl && rotulo) tituloEl.textContent = rotulo;
-
-  // Marca o grupo que contém o painel ativo (quando fechado, mostra um ponto)
-  // e abre o grupo se a pessoa chegou ao painel por outro caminho (busca,
-  // clique num card) com ele fechado.
-  document.querySelectorAll('.nav-group').forEach((grupo) => {
-    const ativoDentro = Boolean(selectedItem && grupo.contains(selectedItem));
-    grupo.classList.toggle('tem-ativo', ativoDentro);
-    if (ativoDentro && !grupo.open) grupo.open = true;
-  });
 }
-
-// Grupos do menu lateral: fechados por padrão; o que a pessoa abrir fica
-// lembrado no navegador.
-const NAV_GRUPOS_STORAGE = 'anresf.menu.grupos.abertos';
-(function iniciarGruposMenu() {
-  let abertos = [];
-  try { abertos = JSON.parse(localStorage.getItem(NAV_GRUPOS_STORAGE) || '[]'); } catch (e) { abertos = []; }
-  document.querySelectorAll('.nav-group').forEach((grupo) => {
-    const chave = grupo.dataset.navGroup;
-    grupo.open = Array.isArray(abertos) && abertos.includes(chave);
-    grupo.addEventListener('toggle', () => {
-      const lista = Array.from(document.querySelectorAll('.nav-group[open]')).map((g) => g.dataset.navGroup);
-      try { localStorage.setItem(NAV_GRUPOS_STORAGE, JSON.stringify(lista)); } catch (e) { /* sem storage */ }
-    });
-  });
-})();
 
 // Hoje em 'AAAA-MM-DD' (valor de <input type="date">), no fuso local.
 function hojeIso() {
