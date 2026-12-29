@@ -68,7 +68,7 @@ function montarCaso() {
   c.casoSelecionado = '701';
   c.filtroStatus = 'todos';
   c.termoBusca = '';
-  rodar('fluxMostrarFuturas = false; fluxEtapasExpandidas.clear(); fluxMaisDadosAberto = false;');
+  rodar('fluxMostrarFuturas = false; fluxFinalizadasAbertas = false; fluxEtapasExpandidas.clear(); fluxMaisDadosAberto = false;');
   return rows;
 }
 
@@ -138,6 +138,22 @@ test('etapa finalizada vira uma linha com número, nome, data e anexo; a seta ab
   assert.doesNotMatch(inteiro, /step-compacta/);
   assert.match(inteiro, /side-list/);
   assert.match(inteiro, /data-etapa-expandir="1" aria-expanded="true"/);
+});
+
+test('botão do fluxo expande e recolhe todas as etapas finalizadas; a seta muda só uma', () => {
+  const rows = montarCaso();
+  const compactas = () => rows.filter((r) => c.fluxEtapaCompacta(r)).map((r) => r.etapa_banco_id);
+  assert.match(c.fluxBotaoFinalizadasHtml(rows), /id="flux-finalizadas" aria-pressed="false"[^>]*>Expandir etapas finalizadas \(2\)</);
+  assert.deepEqual(compactas(), [1, 2]);
+  rodar('fluxFinalizadasAbertas = true');
+  assert.match(c.fluxBotaoFinalizadasHtml(rows), /aria-pressed="true"[^>]*>Recolher etapas finalizadas</);
+  assert.deepEqual(compactas(), [], 'todas com o cartão inteiro');
+  assert.match(c.renderStep(rows[0], rows[2], false), /data-etapa-expandir="1" aria-expanded="true"/);
+  rodar('fluxEtapasExpandidas.add("2")'); // a seta da etapa 2, com tudo expandido, recolhe só ela
+  assert.deepEqual(compactas(), [2]);
+  rodar('fluxFinalizadasAbertas = false; fluxEtapasExpandidas.clear()');
+  assert.deepEqual(compactas(), [1, 2]);
+  assert.equal(c.fluxBotaoFinalizadasHtml(rows.slice(2)), '', 'caso sem etapa finalizada não tem o botão');
 });
 
 test('tarefa aberta em etapa finalizada aparece na linha', () => {
