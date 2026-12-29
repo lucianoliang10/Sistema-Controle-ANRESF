@@ -380,7 +380,17 @@ function renderResumo(rows) {
 // etapas finalizadas que ela expandiu.
 let fluxMaisDadosAberto = false;
 let fluxMostrarFuturas = false;
+// Etapas finalizadas: recolhidas (uma linha) ou expandidas (cartão inteiro).
+// O botão do cabeçalho do fluxo vale para todas; a seta de cada etapa muda só
+// aquela. `fluxEtapasExpandidas` guarda as que a pessoa mudou uma a uma, ou
+// seja, as que estão diferentes do que o botão diz.
+let fluxFinalizadasAbertas = false;
 const fluxEtapasExpandidas = new Set();
+function fluxBotaoFinalizadasHtml(rows) {
+  const total = rows.filter((row) => row.etapa_banco_id && isFinalizada(row)).length;
+  if (!total) return '';
+  return `<button type="button" class="btn ghost flux-futuras" id="flux-finalizadas" aria-pressed="${fluxFinalizadasAbertas}" title="${fluxFinalizadasAbertas ? 'Mostrar cada etapa finalizada em uma linha' : 'Mostrar o cartão inteiro de cada etapa finalizada'}">${fluxFinalizadasAbertas ? 'Recolher etapas finalizadas' : `Expandir etapas finalizadas (${total})`}</button>`;
+}
 
 // Etapa futura: ainda "Aguardando etapa anterior".
 function etapaFutura(row) {
@@ -453,7 +463,9 @@ function renderStepCompacto(row, atual, ehOrigemRamificacao) {
 
 // Etapa finalizada que a pessoa não expandiu: aparece em uma linha.
 function fluxEtapaCompacta(row) {
-  return Boolean(row && row.etapa_banco_id) && isFinalizada(row) && !fluxEtapasExpandidas.has(String(row.etapa_banco_id));
+  if (!row || !row.etapa_banco_id || !isFinalizada(row)) return false;
+  const mudada = fluxEtapasExpandidas.has(String(row.etapa_banco_id));
+  return fluxFinalizadasAbertas ? mudada : !mudada;
 }
 
 function renderStep(row, atual, ehOrigemRamificacao) {
@@ -803,7 +815,7 @@ function renderizarFluxograma() {
       <section class="card fluxo-card">
         <div class="card-head">
           <div><h3>Fluxograma do caso</h3><p class="muted">Etapa atual: ${esc(valor(atual.etapa))}</p></div>
-          <div class="flux-head-acoes">${fluxBotaoFuturasHtml(rows)}${statusPill(statusCasoFluxo(rows))}</div>
+          <div class="flux-head-acoes">${fluxBotaoFinalizadasHtml(rows)}${fluxBotaoFuturasHtml(rows)}${statusPill(statusCasoFluxo(rows))}</div>
         </div>
         <div class="card-body flow-wrap">${renderFlow(rows)}</div>
       </section>
@@ -2382,6 +2394,12 @@ function conectarControlesFluxograma() {
     renderizarFluxograma();
     document.querySelector(`#fluxograma [data-etapa-expandir="${id}"]`)?.focus();
   }));
+  document.querySelector('#flux-finalizadas')?.addEventListener('click', () => {
+    fluxFinalizadasAbertas = !fluxFinalizadasAbertas;
+    fluxEtapasExpandidas.clear();
+    renderizarFluxograma();
+    document.querySelector('#flux-finalizadas')?.focus();
+  });
   document.querySelector('#flux-futuras')?.addEventListener('click', () => {
     fluxMostrarFuturas = !fluxMostrarFuturas;
     renderizarFluxograma();
