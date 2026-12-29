@@ -8,12 +8,15 @@
 // tela por outro caminho (busca, clique num caso, automação) continua
 // chamando activatePanel ou clicando no botão; o menu só acompanha.
 //
-// "Prazos", na Agenda, não é um painel novo: abre a lista completa de
-// pendências do Início, ordenada por prazo.
+// "Prazos", na Agenda, é um painel próprio (#agenda-prazos): o calendário
+// das pendências do Início. O botão dele mantém o data-menu-atalho="prazos"
+// de quando a aba abria a lista do Início.
 
-const MENU_PRAZOS = 'prazos';
-// Cada aba: [chave, rótulo]. A chave é o id do painel, o nome do pilar
-// (Solvência e Indicadores, que têm as suas próprias abas) ou MENU_PRAZOS.
+const MENU_PRAZOS = 'agenda-prazos';
+// Como a aba Prazos era guardada antes de ter painel próprio.
+const MENU_PRAZOS_ANTIGA = 'prazos';
+// Cada aba: [chave, rótulo]. A chave é o id do painel ou o nome do pilar
+// (Solvência e Indicadores, que têm as suas próprias abas).
 const MENU = [
   { key: 'inicio', rotulo: 'Início', abas: [['inicio', 'Início']] },
   { key: 'casos', rotulo: 'Casos', abas: [['macro', 'Lista de casos'], ['fluxograma', 'Página do caso']] },
@@ -44,25 +47,24 @@ function menuAbaInicial(secaoKey, lembradas = {}) {
   if (!secao) return '';
   const primeira = secao.abas[0][0];
   if (MENU_SEMPRE_NA_PRIMEIRA.includes(secaoKey)) return primeira;
-  const lembrada = lembradas && lembradas[secaoKey];
+  const guardada = lembradas && lembradas[secaoKey];
+  const lembrada = guardada === MENU_PRAZOS_ANTIGA ? MENU_PRAZOS : guardada;
   return secao.abas.some(([chave]) => chave === lembrada) ? lembrada : primeira;
 }
 
 let menuAbasLembradas = {};
-// A lista de prazos da Agenda está aberta (o painel na tela é o Início).
-let menuPrazosNaAgenda = false;
-function menuPrazosAberto() { return menuPrazosNaAgenda; }
+// A aba Prazos tem painel próprio: o Início nunca mais é aberto como lista da
+// Agenda. (js/panels/inicio.js ainda pergunta; a resposta é sempre não.)
+function menuPrazosAberto() { return false; }
 
 function menuBotaoDaAba(chave) {
-  if (chave === MENU_PRAZOS) return document.querySelector('#secao-abas [data-menu-atalho="prazos"]');
   return document.querySelector(`.nav-item[data-pilar="${chave}"]`) || document.querySelector(`.nav-item[data-panel="${chave}"]`);
 }
 
 // Marca o item do menu, mostra as abas da seção e põe o nome dela no título.
 function menuAtualizar(painelId) {
-  const naAgenda = menuPrazosNaAgenda && painelId === 'inicio';
-  const secaoKey = naAgenda ? 'agenda' : menuSecaoDoPainel(painelId);
-  const aba = naAgenda ? MENU_PRAZOS : menuAbaDoPainel(painelId);
+  const secaoKey = menuSecaoDoPainel(painelId);
+  const aba = menuAbaDoPainel(painelId);
   const secao = MENU.find((s) => s.key === secaoKey);
 
   document.querySelectorAll('.side-nav [data-menu]').forEach((item) => {
@@ -92,24 +94,10 @@ function menuAtualizar(painelId) {
   }
 }
 
-// Agenda › Prazos: a lista completa de pendências do Início, por prazo.
-function menuAbrirPrazos() {
-  const atalho = menuBotaoDaAba(MENU_PRAZOS);
-  menuPrazosNaAgenda = true;
-  if (typeof inicioAbrirLista === 'function') inicioAbrirLista('todas');
-  if (typeof activatePanel === 'function') activatePanel('inicio', atalho);
-  if (typeof renderInicio === 'function') renderInicio();
-}
-
-// Sai da lista de prazos da Agenda e volta ao Início em blocos.
-function menuSairDosPrazos() {
-  if (!menuPrazosNaAgenda) return;
-  const nav = document.querySelector('.nav-item[data-panel="inicio"]');
-  if (typeof activatePanel === 'function') activatePanel('inicio', nav);
-}
+// Agenda › Prazos: o calendário dos prazos.
+function menuAbrirPrazos() { menuAbrirAba(MENU_PRAZOS); }
 
 function menuAbrirAba(chave) {
-  if (chave === MENU_PRAZOS) { menuAbrirPrazos(); return; }
   // O clique no botão de sempre faz o resto: troca o painel e o desenha.
   menuBotaoDaAba(chave)?.click();
 }
@@ -126,13 +114,6 @@ function menuAbrirSecao(secaoKey) {
   // Toda troca de painel passa por aqui.
   const ativarAnterior = activatePanel;
   activatePanel = function activatePanelComMenu(painelId, item) {
-    const atalho = menuBotaoDaAba(MENU_PRAZOS);
-    // Qualquer outra abertura (menu, busca, clique num caso) encerra a lista
-    // de prazos da Agenda; o Início volta a abrir nos blocos.
-    if (menuPrazosNaAgenda && !(painelId === 'inicio' && item && item === atalho)) {
-      menuPrazosNaAgenda = false;
-      if (typeof inicioFecharLista === 'function') inicioFecharLista();
-    }
     ativarAnterior(painelId, item);
     menuAtualizar(painelId);
   };
@@ -143,9 +124,6 @@ function menuAbrirSecao(secaoKey) {
 
   const barra = document.querySelector('#secao-abas');
   if (barra) {
-    barra.addEventListener('click', (event) => {
-      if (event.target.closest('[data-menu-atalho="prazos"]')) menuAbrirPrazos();
-    });
     // Setas e Home/End andam entre as abas da seção.
     barra.addEventListener('keydown', (event) => {
       const aba = event.target.closest('[role="tab"]');

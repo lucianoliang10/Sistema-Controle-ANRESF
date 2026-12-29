@@ -16,6 +16,7 @@
   function reRenderPainelAtivo() {
     const id = painelAtivoId();
     if (id === 'inicio' && typeof renderInicio === 'function') return renderInicio();
+    if (id === 'agenda-prazos' && typeof renderAgendaPrazos === 'function') return renderAgendaPrazos();
     if (id === 'fluxograma' && typeof renderizarFluxograma === 'function') return renderizarFluxograma();
     if (id === 'macro' && typeof renderMacro === 'function') return renderMacro();
     if (id === 'panorama' && typeof renderPanorama === 'function') return renderPanorama();
