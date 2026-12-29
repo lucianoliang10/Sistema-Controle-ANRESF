@@ -169,7 +169,8 @@ test('filtros recolhidos: fora da tela até abrir; a barra conta os ativos; sem 
   const doPerfil = c.pendenciasDoPerfil();
   assert.equal(c.inicioRenderFiltro(doPerfil, doPerfil.length), '');
   assert.match(c.inicioBarraHtml(doPerfil.length), /data-inicio-filtros aria-expanded="false">Filtros </);
-  assert.match(c.inicioBarraHtml(doPerfil.length), /data-inicio-bloco="todas"[^>]*>Todas as pendências <b>25<\/b>/);
+  // O seletor de visão continua no Início: Blocos, Colunas e Cartões.
+  assert.match(c.inicioBarraHtml(doPerfil.length), /data-inicio-vista="blocos" aria-pressed="true"[^>]*>Blocos<\/button><button[^>]*data-inicio-vista="colunas" aria-pressed="false"[^>]*>Colunas<\/button><button[^>]*data-inicio-vista="cartoes" aria-pressed="false"[^>]*>Cartões</);
   assert.match(c.inicioBarraHtml(doPerfil.length), /data-inicio-exportar/);
   filtros.clubes = ['Clube 1', 'Clube 2']; filtros.janela = 'prox7';
   assert.equal(c.inicioFiltrosAtivos(), 3);
@@ -184,7 +185,7 @@ test('filtros recolhidos: fora da tela até abrir; a barra conta os ativos; sem 
   assert.doesNotMatch(c.inicioRenderFiltro(doPerfil, 3), /data-prazo-multi="responsaveis"/, 'em "só as minhas" não há filtro por responsável');
   vm.runInContext('inicioFiltrosAbertos = false', contexto);
   c.limparFiltrosPrazos(); escopo('');
-  assert.doesNotMatch(c.inicioBarraHtml(5, { blocos: false }), /data-inicio-exportar|data-inicio-bloco="todas"/, 'na lista, o Excel fica na barra da tabela');
+  assert.doesNotMatch(c.inicioBarraHtml(5, { blocos: false }), /data-inicio-exportar|data-inicio-vista/, 'na lista, o seletor e o Excel ficam na barra da tabela');
 });
 
 test('"ver todas" abre a lista completa do bloco; "todas" mostra tudo', () => {
@@ -199,6 +200,25 @@ test('"ver todas" abre a lista completa do bloco; "todas" mostra tudo', () => {
   vm.runInContext('inicioBlocoAberto = "clube"', contexto);
   assert.match(c.inicioListaHeadHtml(c.inicioListaDoBloco(todas)), /data-inicio-bloco=""[^>]*>.*Voltar ao Início<\/button>[\s\S]*<h3>Aguardando o clube <span class="inicio-grupo-cont">13 pendências em 13 casos<\/span>/);
   vm.runInContext('inicioBlocoAberto = ""', contexto);
+  escopo('');
+});
+
+test('visão em colunas no Início: o seletor abre a lista de tudo e a escolha vira o padrão da tela', () => {
+  escopo('equipe');
+  assert.equal(vm.runInContext('inicioModo', contexto), 'blocos');
+  assert.equal(c.inicioBlocoPadrao(), '');
+  // Na lista de tudo, o seletor oferece voltar aos blocos; na lista de um bloco, não.
+  assert.match(c.inicioBarraVista(5, { blocos: true }), /data-inicio-vista="blocos" aria-pressed="false"[^>]*>Blocos<[\s\S]*data-inicio-vista="colunas" aria-pressed="true"/);
+  assert.doesNotMatch(c.inicioBarraVista(5), /data-inicio-vista="blocos"/);
+  // Com a tela aberta em lista, "todas" é o Início: sem botão de voltar.
+  vm.runInContext('inicioModo = "lista"; inicioBlocoAberto = inicioBlocoPadrao()', contexto);
+  assert.equal(vm.runInContext('inicioBlocoAberto', contexto), 'todas');
+  assert.doesNotMatch(c.inicioListaHeadHtml(c.pendenciasTodas()), /Voltar ao Início/);
+  c.inicioAbrirLista('clube');
+  assert.match(c.inicioListaHeadHtml(c.inicioListaDoBloco(c.pendenciasTodas())), /Voltar ao Início/);
+  c.inicioFecharLista();
+  assert.equal(vm.runInContext('inicioBlocoAberto', contexto), 'todas', 'fechar a lista de um bloco volta ao padrão escolhido');
+  vm.runInContext('inicioModo = "blocos"; inicioBlocoAberto = ""', contexto);
   escopo('');
 });
 

@@ -205,9 +205,66 @@ function renderToolbar(rows) {
         <button type="button" class="btn ghost" id="flux-prev">← Anterior</button>
         <button type="button" class="btn ghost" id="flux-next">Próximo →</button>
         <button type="button" class="btn" id="flux-download-files">Baixar arquivos</button>
+        ${filtroStatus !== 'todos' || termoBusca.trim() ? '<button type="button" class="btn ghost" id="flux-clear">Limpar filtros</button>' : ''}
       </div>
     </section>
   `;
+}
+
+// ---------- menu "…" ----------
+// Editar, Duplicar, Excluir e a troca de status ficam num menu por etapa e
+// por caso, em vez de botões soltos em cada cartão. Os itens são <button>
+// com as mesmas classes e ids de antes (.edit-step, #flux-edit-case…), para
+// quem os procura por esses nomes continuar achando.
+function acoesItem(rotulo, atributos, { perigo = false, marcado = false, desabilitado = false, classe = '' } = {}) {
+  return `<button type="button" role="menuitem" class="acoes-item${perigo ? ' perigo' : ''}${marcado ? ' marcado' : ''}${classe ? ` ${classe}` : ''}" ${atributos}${desabilitado ? ' disabled' : ''}>${marcado ? '<span class="acoes-marca" aria-hidden="true">✓</span>' : ''}${esc(rotulo)}</button>`;
+}
+function acoesMenuHtml(rotulo, itens) {
+  return `<details class="acoes-menu"><summary class="acoes-btn" aria-label="${esc(rotulo)}" title="${esc(rotulo)}"><span aria-hidden="true">⋯</span></summary><div class="acoes-lista" role="menu" aria-label="${esc(rotulo)}">${itens.filter(Boolean).join('')}</div></details>`;
+}
+function acoesTitulo(texto) { return `<span class="acoes-titulo">${esc(texto)}</span>`; }
+
+const STATUS_CASO_OPCOES = ['Em andamento', 'Julgado', 'Em fase de recurso', 'Finalizado'];
+
+// Menu do caso: editar, mudar o status, duplicar, copiar o resumo e excluir.
+function casoMenuHtml(rows) {
+  const registro = registroCasoSelecionado(rows);
+  const semRegistro = !registro;
+  const atual = registro ? (registro.statusCaso || 'Em andamento') : '';
+  return acoesMenuHtml('Mais ações do caso', [
+    acoesItem('Editar caso', 'id="flux-edit-case"', { desabilitado: semRegistro }),
+    acoesItem('Duplicar caso', 'id="flux-duplicate-case"', { desabilitado: semRegistro }),
+    acoesItem('Copiar resumo', 'id="flux-copy"'),
+    semRegistro ? '' : acoesTitulo('Status do caso'),
+    ...(semRegistro ? [] : STATUS_CASO_OPCOES.map((op) => acoesItem(op, `data-status-caso="${esc(op)}"`, { marcado: op === atual }))),
+    '<span class="acoes-sep" role="separator"></span>',
+    acoesItem('Excluir caso', 'id="flux-delete-case"', { perigo: true, desabilitado: semRegistro }),
+  ]);
+}
+
+// Menu da etapa: editar, mudar o status e excluir.
+function etapaMenuHtml(row) {
+  if (!row || !row.etapa_banco_id) return '';
+  const id = esc(row.etapa_banco_id);
+  const atual = String(row.statusEtapa || '').trim();
+  const opcoes = STATUS_ETAPA_OPCOES.includes(atual) || !atual ? STATUS_ETAPA_OPCOES : [atual, ...STATUS_ETAPA_OPCOES];
+  return acoesMenuHtml(`Ações da etapa ${valor(row.etapa)}`, [
+    acoesItem('Editar', `data-acao-etapa="editar" data-etapa-id="${id}"`, { classe: 'edit-step' }),
+    acoesTitulo('Status da etapa'),
+    ...opcoes.map((op) => acoesItem(op, `data-status-novo="${esc(op)}" data-etapa-id="${id}" data-status-anterior="${esc(atual)}"`, { marcado: op === atual })),
+    '<span class="acoes-sep" role="separator"></span>',
+    acoesItem('Excluir', `data-acao-etapa="excluir" data-etapa-id="${id}"`, { perigo: true, classe: 'excluir-step' }),
+  ]);
+}
+
+// Menu da tarefa, no histórico.
+function tarefaMenuHtml(tarefa, finalizada) {
+  const id = esc(tarefa.id);
+  return acoesMenuHtml('Ações da tarefa', [
+    finalizada ? '' : acoesItem('Editar', `data-acao-tarefa="editar" data-tarefa-id="${id}"`, { classe: 'edit-tarefa-hist' }),
+    finalizada ? '' : acoesItem('Finalizar', `data-acao-tarefa="finalizar" data-tarefa-id="${id}"`, { classe: 'finalizar-tarefa-hist' }),
+    acoesItem('Excluir', `data-acao-tarefa="excluir" data-tarefa-id="${id}"`, { perigo: true, classe: 'excluir-tarefa-hist' }),
+  ]);
 }
 
 function renderHero(rows) {
@@ -235,19 +292,37 @@ function renderHero(rows) {
           <button type="button" class="btn" id="flux-new-step">+ Nova etapa</button>
         </div>
         <div class="hero-actions-row">
-          <button type="button" class="btn ghost" id="flux-resumo-caso" data-resumo-abrir="${esc(typeof opCaso === 'function' ? opCaso(primeira) : numero)}" ${registroCasoSelecionado(rows) && typeof abrirResumoCaso === 'function' ? '' : 'disabled'} title="Resumo do caso para os Diretores, com PDF">Resumo do caso</button>
-          <button type="button" class="btn ghost" id="flux-edit-case" ${registroCasoSelecionado(rows) ? '' : 'disabled'}>Editar caso</button>
-          <button type="button" class="btn ghost" id="flux-duplicate-case" ${registroCasoSelecionado(rows) ? '' : 'disabled'}>Duplicar caso</button>
-          <button type="button" class="btn ghost danger" id="flux-delete-case" ${registroCasoSelecionado(rows) ? '' : 'disabled'}>Excluir caso</button>
-        </div>
-        <div class="hero-actions-row">
           <button type="button" class="btn sancoes-caso" id="flux-sancoes-caso" ${registroCasoSelecionado(rows) && typeof abrirModalSancoesCaso === 'function' ? '' : 'disabled'} title="Lançar a sanção do caso na decisão, com o prazo para regularizar e o status de cada sanção"><span aria-hidden="true">⚖</span> Sanções do caso</button>
-          <button type="button" class="btn ghost" id="flux-copy">Copiar resumo</button>
-          <button type="button" class="btn ghost" id="flux-clear">Limpar filtros</button>
+          <button type="button" class="btn ghost" id="flux-resumo-caso" data-resumo-abrir="${esc(typeof opCaso === 'function' ? opCaso(primeira) : numero)}" ${registroCasoSelecionado(rows) && typeof abrirResumoCaso === 'function' ? '' : 'disabled'} title="Resumo do caso para os Diretores, com PDF">Resumo do caso</button>
+          ${casoMenuHtml(rows)}
         </div>
       </div>
     </section>
   `;
+}
+
+// Próxima ação do caso, tirada da pendência principal (a mesma que define
+// "com quem está"): o que falta fazer, por quem, e em qual etapa.
+const FLUX_ARTIGO_DONO = { 'Presidência': 'a Presidência', Relator: 'o Relator', Turma: 'a Turma', 'Plenário': 'o Plenário', 'Comissão Especial': 'a Comissão Especial' };
+function fluxProximaAcao(situacao) {
+  if (!situacao) return { texto: '—', quem: '', etapaId: null };
+  const p = situacao.principal;
+  if (!p) {
+    if (situacao.com === 'Encerrado') return { texto: 'Nenhuma: caso encerrado', quem: '', etapaId: null };
+    if (situacao.com === 'Clube') return { texto: 'Acompanhar a regularização da sanção pelo clube', quem: '', etapaId: null };
+    return { texto: 'Nenhuma pendência registrada. Veja se falta lançar a próxima etapa.', quem: '', etapaId: null };
+  }
+  const nomeEtapa = (p.row && p.row.etapa) || (p.tarefa && p.tarefa.nome_etapa) || 'etapa';
+  let texto;
+  if (p.dono === 'Clube') {
+    if (p.prazoDoClube === 'defesa') texto = 'Aguardar a defesa do clube';
+    else if (p.prazoDoClube === 'decisao') texto = 'Aguardar o clube cumprir a decisão';
+    else texto = `Aguardar o clube: ${nomeEtapa}`;
+  } else if (FLUX_ARTIGO_DONO[p.dono]) texto = `Aguardar ${FLUX_ARTIGO_DONO[p.dono]}: ${nomeEtapa}`;
+  else if (p.tipo === 'Etapa') texto = `Concluir ${nomeEtapa}`;
+  else if (p.prazoDoClube && p.vencida) texto = `${p.prazoDoClube === 'defesa' ? 'Prazo de defesa do clube vencido' : 'Prazo do clube após a decisão vencido'}: dar andamento ao caso`;
+  else texto = String((p.tarefa && p.tarefa.observacao) || '').trim() || `Concluir a tarefa em ${nomeEtapa}`;
+  return { texto, quem: p.dono === 'Clube' ? '' : (p.responsavel || ''), etapaId: p.etapaId || null };
 }
 
 function renderResumo(rows) {
@@ -259,25 +334,73 @@ function renderResumo(rows) {
   // tarefa aberta nunca aparece como concluído.
   const situacao = typeof pendSituacaoDoCaso === 'function' && primeira.etapa_banco_id ? pendSituacaoDoCaso(numeroCaso(primeira)) : null;
   const comQuem = situacao
-    ? `${situacao.com}${situacao.rotulo && situacao.rotulo !== situacao.com && situacao.com !== 'Encerrado' ? ` · ${situacao.rotulo}` : ''}${situacao.outros.length ? ` (também: ${situacao.outros.join(', ')})` : ''}`
+    ? `${situacao.com}${situacao.outros.length ? ` (também: ${situacao.outros.join(', ')})` : ''}`
     : responsavel(atual.statusEtapa);
+  const acao = fluxProximaAcao(situacao);
+  // Resumo escrito do caso ("Do que trata o caso"), quando existe.
+  const numero = typeof opCaso === 'function' ? opCaso(primeira) : numeroCasoFluxograma(primeira);
+  const resumo = typeof resumoDoCaso === 'function' ? resumoDoCaso(rows) : null;
+  const textoResumo = resumo ? (resumo.trata || resumo.pontos || resumo.decisao || resumo.atencao || '') : '';
+  const podeResumo = Boolean(registroCasoSelecionado(rows)) && typeof abrirResumoCaso === 'function';
+  const vencido = situacao && situacao.dias !== null && situacao.dias < 0;
+  // De qual etapa ou tarefa é o próximo prazo (pode não ser a da próxima ação).
+  const itemDoPrazo = situacao && situacao.proximoPrazo && situacao.prazoDe !== 'sancao' ? situacao.itens.find((p) => p.prazo === situacao.proximoPrazo) : null;
+  const prazoDe = itemDoPrazo ? `${itemDoPrazo.tipo === 'Tarefa' ? 'Tarefa em ' : ''}${(itemDoPrazo.row && itemDoPrazo.row.etapa) || (itemDoPrazo.tarefa && itemDoPrazo.tarefa.nome_etapa) || 'etapa'}` : '';
 
   return `
-    <section class="card fluxo-card">
-      <div class="card-head"><h3>Resumo operacional</h3><span class="muted">${esc(tituloCaso(numeroCasoFluxograma(primeira)))}</span></div>
-      <div class="card-body meta">
-        <div class="meta-item"><span>Status do caso</span><strong>${esc(statusCasoFluxo(rows))}</strong></div>
-        <div class="meta-item"><span>Etapa atual</span><strong>${esc(valor(atual.etapa))}</strong></div>
-        <div class="meta-item" data-com-quem="${esc(situacao ? situacao.com : '')}"><span>Com quem está</span><strong>${esc(comQuem)}</strong>${situacao && situacao.aviso ? `<small class="meta-aviso">${esc(situacao.aviso)}</small>` : ''}</div>
-        <div class="meta-item"><span>Próximo prazo</span><strong>${esc(situacao ? pendPrazoTexto(situacao) : '—')}</strong></div>
-        <div class="meta-item"><span>Tempo do caso</span><strong>${esc(valor(tempoDoCaso(rows)))}</strong></div>
-        <div class="meta-item"><span>Início do caso</span><strong>${esc(valor(primeira.dataEnvio || primeira.dataEtapa || primeira.created_at))}</strong></div>
-        <div class="meta-item"><span>Prazo final máximo</span><strong>${esc(valor(prazoFinalMaximo(rows)))}</strong></div>
-        <div class="meta-item"><span>Sanções preenchidas</span><strong>${esc(sancoes || '—')}</strong></div>
+    <section class="card fluxo-card caso-topo" aria-label="Situação do caso">
+      <div class="card-body caso-topo-grade">
+        <div class="caso-resumo">
+          <span class="caso-rotulo">Resumo</span>
+          ${textoResumo ? `<p class="caso-resumo-texto">${esc(textoResumo)}</p>` : '<p class="caso-resumo-texto vazio">Este caso ainda não tem resumo escrito.</p>'}
+          ${podeResumo ? `<button type="button" class="caso-link" ${textoResumo ? 'data-resumo-abrir' : 'data-resumo-editar'}="${esc(numero)}">${textoResumo ? 'Abrir o resumo completo' : 'Escrever o resumo'}</button>` : ''}
+        </div>
+        <div class="meta-item caso-destaque" data-com-quem="${esc(situacao ? situacao.com : '')}"><span>Com quem está</span><strong>${esc(comQuem)}</strong>${situacao && situacao.aviso ? `<small class="meta-aviso">${esc(situacao.aviso)}</small>` : ''}</div>
+        <div class="meta-item caso-destaque${vencido ? ' vencido' : ''}" data-proximo-prazo="${esc(situacao ? situacao.proximoPrazo : '')}"><span>Próximo prazo</span><strong>${esc(situacao ? pendPrazoTexto(situacao) : '—')}</strong>${prazoDe ? `<small class="meta-sub">${esc(prazoDe)}</small>` : ''}</div>
+        <div class="meta-item caso-destaque" data-proxima-acao><span>Próxima ação</span><strong>${esc(acao.texto)}</strong>${acao.quem ? `<small class="meta-sub">Responsável: ${esc(acao.quem)}</small>` : ''}${acao.etapaId ? `<button type="button" class="caso-link abrir-tarefas" data-etapa-id="${esc(acao.etapaId)}">Abrir a etapa</button>` : ''}</div>
       </div>
+      <details class="caso-mais"${fluxMaisDadosAberto ? ' open' : ''}>
+        <summary>Mais dados do caso</summary>
+        <div class="meta">
+          <div class="meta-item"><span>Status do caso</span><strong>${esc(statusCasoFluxo(rows))}</strong></div>
+          <div class="meta-item"><span>Etapa atual</span><strong>${esc(valor(atual.etapa))}</strong></div>
+          <div class="meta-item"><span>Tempo do caso</span><strong>${esc(valor(tempoDoCaso(rows)))}</strong></div>
+          <div class="meta-item"><span>Início do caso</span><strong>${esc(valor(primeira.dataEnvio || primeira.dataEtapa || primeira.created_at))}</strong></div>
+          <div class="meta-item"><span>Prazo final máximo</span><strong>${esc(valor(prazoFinalMaximo(rows)))}</strong></div>
+          <div class="meta-item"><span>Sanções preenchidas</span><strong>${esc(sancoes || '—')}</strong></div>
+        </div>
+      </details>
       ${primeira.observacaoCaso ? `<div class="card-body caso-observacao"><span class="caso-obs-label">Observação do caso</span><p>${esc(primeira.observacaoCaso)}</p></div>` : ''}
     </section>
   `;
+}
+
+// O que a pessoa abriu na página do caso fica como está enquanto ela navega
+// (a tela é remontada a cada gravação): "mais dados", etapas futuras e as
+// etapas finalizadas que ela expandiu.
+let fluxMaisDadosAberto = false;
+let fluxMostrarFuturas = false;
+const fluxEtapasExpandidas = new Set();
+
+// Etapa futura: ainda "Aguardando etapa anterior".
+function etapaFutura(row) {
+  return normStatus(row && row.statusEtapa).startsWith('aguardando');
+}
+// As futuras ficam fora da tela até a pessoa pedir. Com filtro de status ou
+// busca, valem o filtro e a busca; e um caso só de etapas futuras mostra todas.
+function fluxOcultarFuturas(rows) {
+  if (fluxMostrarFuturas || filtroStatus !== 'todos' || termoBusca.trim()) return false;
+  const etapas = rows.filter((row) => !row.semEtapas);
+  return etapas.some(etapaFutura) && !etapas.every(etapaFutura);
+}
+function fluxEtapasVisiveis(rows) {
+  const filtradas = aplicarFiltros(rows);
+  return fluxOcultarFuturas(rows) ? filtradas.filter((row) => !etapaFutura(row)) : filtradas;
+}
+function fluxBotaoFuturasHtml(rows) {
+  const total = rows.filter((row) => !row.semEtapas && etapaFutura(row)).length;
+  if (!total || filtroStatus !== 'todos' || termoBusca.trim() || rows.filter((row) => !row.semEtapas).every(etapaFutura)) return '';
+  return `<button type="button" class="btn ghost flux-futuras" id="flux-futuras" aria-pressed="${fluxMostrarFuturas}">${fluxMostrarFuturas ? 'Ocultar etapas futuras' : `Mostrar etapas futuras (${total})`}</button>`;
 }
 
 // A ramificação já é evidente pelo desenho do fluxo (a seta que desce da etapa
@@ -301,15 +424,49 @@ function statusPillEditavel(row) {
     + `</select></span>`;
 }
 
+// Tarefas ainda abertas de uma etapa (o prazo do clube costuma morar numa
+// tarefa de etapa já finalizada).
+function tarefasAbertasDaEtapa(row) {
+  if (!row || !row.etapa_banco_id || typeof tarefasDaEtapa !== 'function') return [];
+  return tarefasDaEtapa(row.etapa_banco_id).filter((t) => !(typeof tarefaFinalizada === 'function' && tarefaFinalizada(t)));
+}
+
+// Etapa finalizada: uma linha só, com número, nome, data e anexo. A seta abre
+// os detalhes; o clique na linha abre as tarefas, como no cartão inteiro.
+function renderStepCompacto(row, atual, ehOrigemRamificacao) {
+  const id = esc(row.etapa_banco_id);
+  const temDoc = row.doc && /^https?:\/\//i.test(row.doc);
+  const data = row.enviadaEm || row.dataEnvio || row.dataEtapa;
+  const abertas = tarefasAbertasDaEtapa(row).length;
+  return `
+    <article class="${stepClass(row, atual)} step-compacta step-clickable" data-etapa-id="${id}" role="button" tabindex="0" aria-label="Abrir tarefas da etapa ${esc(valor(row.etapa))}">
+      <span class="step-id">${esc(documento(row))}</span>
+      <span class="step-title-text" title="${esc(valor(row.etapa))}">${esc(valor(row.etapa))}</span>
+      <span class="step-data" title="${row.enviadaEm ? 'Data de envio' : 'Início'}">${esc(valor(data))}</span>
+      ${temDoc ? `<a class="step-anexo" href="${esc(row.doc)}" target="_blank" rel="noopener" title="Ver anexo" aria-label="Ver anexo de ${esc(valor(row.etapa))}">📎</a>` : ''}
+      <button type="button" class="step-expandir" data-etapa-expandir="${id}" aria-expanded="false" title="Mostrar os detalhes desta etapa" aria-label="Mostrar os detalhes de ${esc(valor(row.etapa))}">▾</button>
+      ${etapaMenuHtml(row)}
+      ${abertas || row.sancao || ehOrigemRamificacao ? `<span class="step-marcas">${abertas ? `<span class="step-marca tarefa">${plural(abertas, 'tarefa aberta', 'tarefas abertas')}</span>` : ''}${row.sancao ? '<span class="step-marca">⚖ Sanção</span>' : ''}${ehOrigemRamificacao ? '<span class="step-marca ramo">↘ Ramificação</span>' : ''}</span>` : ''}
+    </article>
+  `;
+}
+
+// Etapa finalizada que a pessoa não expandiu: aparece em uma linha.
+function fluxEtapaCompacta(row) {
+  return Boolean(row && row.etapa_banco_id) && isFinalizada(row) && !fluxEtapasExpandidas.has(String(row.etapa_banco_id));
+}
+
 function renderStep(row, atual, ehOrigemRamificacao) {
   const clicavel = Boolean(row.etapa_banco_id);
+  const finalizada = clicavel && isFinalizada(row);
+  if (fluxEtapaCompacta(row)) return renderStepCompacto(row, atual, ehOrigemRamificacao);
   return `
     <article class="${stepClass(row, atual)}${clicavel ? ' step-clickable' : ''}" ${clicavel ? `data-etapa-id="${esc(row.etapa_banco_id)}" role="button" tabindex="0" aria-label="Abrir tarefas da etapa ${esc(valor(row.etapa))}"` : ''}>
       <div class="step-top">
         <span class="step-actions">
-          ${statusPillEditavel(row)}
-          ${row.etapa_banco_id ? `<button type="button" class="mini-action edit-step" data-etapa-id="${esc(row.etapa_banco_id)}">Editar</button>` : '<span class="muted small">Sem edição</span>'}
-          ${row.etapa_banco_id ? `<button type="button" class="mini-action danger excluir-step" data-etapa-id="${esc(row.etapa_banco_id)}">Excluir</button>` : ''}
+          ${statusPill(row.statusEtapa)}
+          ${finalizada ? `<button type="button" class="step-expandir" data-etapa-expandir="${esc(row.etapa_banco_id)}" aria-expanded="true" title="Recolher esta etapa" aria-label="Recolher ${esc(valor(row.etapa))}">▴</button>` : ''}
+          ${clicavel ? etapaMenuHtml(row) : '<span class="muted small">Sem edição</span>'}
         </span>
       </div>
       <h4 class="step-title"><span class="step-id">${esc(documento(row))}</span><span class="step-title-text">${esc(valor(row.etapa))}</span></h4>
@@ -353,16 +510,29 @@ function montarGradeFluxo(rows, filtradas) {
     if (!etapas || etapas.length === 0) return;
     lanesPosicionadas.add(chaveLane);
 
-    const colFim = colunaInicial + (etapas.length - 1) * 2;
+    // Etapas finalizadas seguidas dividem uma coluna só, uma linha por etapa
+    // (a "pilha"); as demais ocupam uma coluna cada, com o cartão inteiro.
+    const blocos = [];
+    etapas.forEach((row) => {
+      const compacta = fluxEtapaCompacta(row);
+      const ultimo = blocos[blocos.length - 1];
+      if (compacta && ultimo && ultimo.compacto) ultimo.rows.push(row);
+      else blocos.push({ compacto: compacta, rows: [row] });
+    });
+
+    const colFim = colunaInicial + (blocos.length - 1) * 2;
     const linha = proximaLinhaLivre(linhaMinima, colunaInicial, colFim);
     ocupacao.push({ linha, colInicio: colunaInicial, colFim });
 
-    etapas.forEach((row, indice) => {
+    blocos.forEach((bloco, indice) => {
       const coluna = colunaInicial + indice * 2;
-      const idEtapa = row.etapa_banco_id ? String(row.etapa_banco_id) : null;
-      if (idEtapa) posicaoPorId.set(idEtapa, { linha, coluna });
-      celulas.push({ tipo: 'card', linha, coluna, row });
-      if (indice < etapas.length - 1) {
+      bloco.rows.forEach((row) => {
+        if (row.etapa_banco_id) posicaoPorId.set(String(row.etapa_banco_id), { linha, coluna });
+      });
+      celulas.push(bloco.compacto
+        ? { tipo: 'pilha', linha, coluna, rows: bloco.rows }
+        : { tipo: 'card', linha, coluna, row: bloco.rows[0] });
+      if (indice < blocos.length - 1) {
         celulas.push({ tipo: 'seta', linha, coluna: coluna + 1 });
       }
     });
@@ -395,7 +565,7 @@ function montarGradeFluxo(rows, filtradas) {
 }
 
 function renderFlow(rows) {
-  const filtradas = aplicarFiltros(rows).sort(stageSort);
+  const filtradas = fluxEtapasVisiveis(rows).sort(stageSort);
   const atual = currentRows(rows);
 
   if (filtradas.length === 0) {
@@ -406,12 +576,18 @@ function renderFlow(rows) {
   const celulas = montarGradeFluxo(rows, filtradas);
   const maxCol = celulas.reduce((m, c) => Math.max(m, c.coluna), 1);
   const maxLinha = celulas.reduce((m, c) => Math.max(m, c.linha), 1);
-  const templateColunas = Array.from({ length: maxCol }, (_, i) => (i % 2 === 0 ? '372px' : '44px')).join(' ');
+  // Coluna só de etapas em uma linha é mais larga, para o nome da etapa caber.
+  const colunasDeCartao = new Set(celulas.filter((c) => c.tipo === 'card').map((c) => c.coluna));
+  const colunasDePilha = new Set(celulas.filter((c) => c.tipo === 'pilha').map((c) => c.coluna));
+  const templateColunas = Array.from({ length: maxCol }, (_, i) => (i % 2 === 0 ? (colunasDePilha.has(i + 1) && !colunasDeCartao.has(i + 1) ? '460px' : '372px') : '44px')).join(' ');
   const templateLinhas = Array.from({ length: maxLinha }, (_, i) => (i % 2 === 0 ? 'auto' : '36px')).join(' ');
 
   const conteudo = celulas.map((celula) => {
     if (celula.tipo === 'card') {
       return `<div class="flow-cell" style="grid-column:${celula.coluna};grid-row:${celula.linha}">${renderStep(celula.row, atual, origensRamificacao.has(String(celula.row.etapa_banco_id)))}</div>`;
+    }
+    if (celula.tipo === 'pilha') {
+      return `<div class="flow-cell flow-pilha" style="grid-column:${celula.coluna};grid-row:${celula.linha}">${celula.rows.map((row) => renderStep(row, atual, origensRamificacao.has(String(row.etapa_banco_id)))).join('')}</div>`;
     }
     if (celula.tipo === 'seta') {
       return `<span class="arrow" style="grid-column:${celula.coluna};grid-row:${celula.linha}">→</span>`;
@@ -436,7 +612,7 @@ function prazoTarefaMs(tarefa) {
 }
 
 function eventosDoHistorico(rows) {
-  const filtradas = aplicarFiltros(rows);
+  const filtradas = fluxEtapasVisiveis(rows);
   const eventos = [];
 
   filtradas.forEach((row) => {
@@ -484,7 +660,6 @@ function linhaHistoricoEtapa(evento) {
   const row = evento.row;
   const temDoc = row.doc && /^https?:\/\//i.test(row.doc);
   const editavel = !!row.etapa_banco_id;
-  const finalizada = /finaliz/i.test(String(row.statusEtapa || ''));
   return `
     <tr class="hist-row hist-etapa${editavel ? ' hist-clickable' : ''}"${editavel ? ` data-etapa-id="${esc(row.etapa_banco_id)}"` : ''}>
       <td class="hist-data">${esc(valor(row.dataEnvio || row.dataEtapa))}</td>
@@ -500,12 +675,8 @@ function linhaHistoricoEtapa(evento) {
         ${temDoc ? `<a class="hist-anexo" href="${esc(row.doc)}" target="_blank" rel="noopener">📎 Ver anexo</a>` : ''}
       </td>
       <td class="hist-prazo">${esc(valor(row.prazoFinal))}${row.enviadaEm ? `<span class="hist-envio">Envio ${esc(row.enviadaEm)}</span>${typeof petSeloHtml === 'function' ? petSeloHtml(row) : ''}` : ''}</td>
-      <td>${statusPillEditavel(row)}</td>
-      <td class="hist-acoes"><span class="hist-acoes-in">
-        ${editavel ? `<button type="button" class="mini-action edit-step" data-etapa-id="${esc(row.etapa_banco_id)}">Editar</button>` : '<span class="muted small">Indisponível</span>'}
-        ${editavel && !finalizada ? `<button type="button" class="mini-action finalizar-step" data-etapa-id="${esc(row.etapa_banco_id)}">Finalizar</button>` : ''}
-        ${editavel ? `<button type="button" class="mini-action danger excluir-step" data-etapa-id="${esc(row.etapa_banco_id)}">Excluir</button>` : ''}
-      </span></td>
+      <td>${statusPill(row.statusEtapa)}</td>
+      <td class="hist-acoes"><span class="hist-acoes-in">${editavel ? etapaMenuHtml(row) : '<span class="muted small">Indisponível</span>'}</span></td>
     </tr>
   `;
 }
@@ -533,11 +704,7 @@ function linhaHistoricoTarefa(evento) {
       </td>
       <td class="hist-prazo">${esc(valor(isoToBrDate(tarefa.data_final)))}</td>
       <td>${tarefaStatusPill(tarefa)}</td>
-      <td class="hist-acoes"><span class="hist-acoes-in">
-        ${finalizada ? '' : `<button type="button" class="mini-action edit-tarefa-hist" data-tarefa-id="${esc(tarefa.id)}">Editar</button>`}
-        ${finalizada ? '' : `<button type="button" class="mini-action finalizar-tarefa-hist" data-tarefa-id="${esc(tarefa.id)}">Finalizar</button>`}
-        <button type="button" class="mini-action danger excluir-tarefa-hist" data-tarefa-id="${esc(tarefa.id)}">Excluir</button>
-      </span></td>
+      <td class="hist-acoes"><span class="hist-acoes-in">${tarefaMenuHtml(tarefa, finalizada)}</span></td>
     </tr>
   `;
 }
@@ -636,7 +803,7 @@ function renderizarFluxograma() {
       <section class="card fluxo-card">
         <div class="card-head">
           <div><h3>Fluxograma do caso</h3><p class="muted">Etapa atual: ${esc(valor(atual.etapa))}</p></div>
-          ${statusPill(statusCasoFluxo(rows))}
+          <div class="flux-head-acoes">${fluxBotaoFuturasHtml(rows)}${statusPill(statusCasoFluxo(rows))}</div>
         </div>
         <div class="card-body flow-wrap">${renderFlow(rows)}</div>
       </section>
@@ -1619,6 +1786,19 @@ function normalizarSerie(serie) {
   return ['A', 'B', 'C', 'D'].includes(valorSerie) ? valorSerie : 'Outra';
 }
 
+// Põe no formulário de edição os dados gravados do caso.
+function preencherFormularioEditarCaso(form, registro) {
+  form.id.value = registro.caso_banco_id;
+  form.numero_caso.value = registro.numero_caso || registro.casoRaiz || '';
+  form.origem.value = registro.origem || '';
+  form.periodo.value = registro.periodo || '';
+  form.clube.value = registro.clube || '';
+  form.denunciante.value = registro.denunciante || '';
+  form.serie.value = normalizarSerie(registro.serie);
+  form.status_caso.value = registro.statusCaso || 'Em andamento';
+  form.observacao.value = registro.observacaoCaso || '';
+}
+
 function abrirModalEditarCaso() {
   const rows = linhasDoCasoSelecionado();
   const registro = registroCasoSelecionado(rows);
@@ -1632,15 +1812,7 @@ function abrirModalEditarCaso() {
   const form = document.querySelector('#form-editar-caso');
   if (!form) return;
 
-  form.id.value = registro.caso_banco_id;
-  form.numero_caso.value = registro.numero_caso || registro.casoRaiz || '';
-  form.origem.value = registro.origem || '';
-  form.periodo.value = registro.periodo || '';
-  form.clube.value = registro.clube || '';
-  form.denunciante.value = registro.denunciante || '';
-  form.serie.value = normalizarSerie(registro.serie);
-  form.status_caso.value = registro.statusCaso || 'Em andamento';
-  form.observacao.value = registro.observacaoCaso || '';
+  preencherFormularioEditarCaso(form, registro);
   atualizarDatalistOrigensNovoCaso();
   atualizarDatalistClubesNovoCaso();
   atualizarCampoDenuncianteEditarCaso();
@@ -1921,9 +2093,9 @@ function fecharModalEditarEtapa() {
   setTimeout(renderizarSePendente, 0); // depois do modal sumir da tela
 }
 
-async function salvarEdicaoCaso(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
+// Grava o caso com o que está no formulário de edição. Lança erro com a
+// mensagem para a pessoa quando falta um campo ou a API recusa.
+async function enviarEdicaoCaso(form) {
   const id = Number(form.id.value);
   const numero = Number(form.numero_caso.value);
   const clube = form.clube.value.trim();
@@ -1932,41 +2104,76 @@ async function salvarEdicaoCaso(event) {
   const origem = form.origem.value.trim();
   const denunciante = casoEhDenuncia(origem) ? form.denunciante.value.trim() : '';
   const observacao = form.observacao.value.trim();
+
+  if (!id || !Number.isFinite(id)) throw new Error('ID do caso é obrigatório para edição.');
+  if (!numero || !Number.isFinite(numero)) throw new Error('Número do caso é obrigatório e deve ser numérico.');
+  if (!clube) throw new Error('Clube é obrigatório.');
+  if (!periodo) throw new Error('Período é obrigatório.');
+  if (casoEhDenuncia(origem) && !denunciante) throw new Error('Denunciante é obrigatório para casos de Denúncia.');
+  if (!status) throw new Error('Status do caso é obrigatório.');
+
+  const payload = {
+    acao: 'editar',
+    id,
+    numero_caso: numero,
+    origem,
+    clube,
+    periodo,
+    serie: form.serie.value,
+    status_caso: status,
+    observacao,
+  };
+  payload.denunciante = casoEhDenuncia(origem) ? denunciante : null;
+
+  const resposta = await fetch('/api/casos', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  await tratarRespostaApi(resposta, 'Erro ao editar caso.');
+  return numero;
+}
+
+async function salvarEdicaoCaso(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
   const casoAtual = casoSelecionado;
 
-  if (!id || !Number.isFinite(id)) return mostrarFeedbackModal('#feedback-editar-caso', 'erro', 'ID do caso é obrigatório para edição.');
-  if (!numero || !Number.isFinite(numero)) return mostrarFeedbackModal('#feedback-editar-caso', 'erro', 'Número do caso é obrigatório e deve ser numérico.');
-  if (!clube) return mostrarFeedbackModal('#feedback-editar-caso', 'erro', 'Clube é obrigatório.');
-  if (!periodo) return mostrarFeedbackModal('#feedback-editar-caso', 'erro', 'Período é obrigatório.');
-  if (casoEhDenuncia(origem) && !denunciante) return mostrarFeedbackModal('#feedback-editar-caso', 'erro', 'Denunciante é obrigatório para casos de Denúncia.');
-  if (!status) return mostrarFeedbackModal('#feedback-editar-caso', 'erro', 'Status do caso é obrigatório.');
-
   try {
-    const payload = {
-      acao: 'editar',
-      id,
-      numero_caso: numero,
-      origem,
-      clube,
-      periodo,
-      serie: form.serie.value,
-      status_caso: status,
-      observacao,
-    };
-    payload.denunciante = casoEhDenuncia(origem) ? denunciante : null;
-
-    const resposta = await fetch('/api/casos', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    await tratarRespostaApi(resposta, 'Erro ao editar caso.');
+    const numero = await enviarEdicaoCaso(form);
     fecharModalEditarCaso();
     await carregarCasosParaSelectEtapa();
     await recarregarFluxograma(casoAtual || numero);
     mostrarMensagemFluxograma('sucesso', 'Caso atualizado com sucesso.');
   } catch (erro) {
     mostrarFeedbackModal('#feedback-editar-caso', 'erro', erro.message);
+  }
+}
+
+// Troca só o status do caso, pelo menu "…". Grava pelo mesmo caminho da
+// janela "Editar caso": os outros campos vão como estão gravados.
+async function alterarStatusCaso(novoStatus) {
+  const registro = registroCasoSelecionado();
+  const form = document.querySelector('#form-editar-caso');
+  if (!registro || !form || !novoStatus) return;
+  const anterior = registro.statusCaso || 'Em andamento';
+  if (novoStatus === anterior) return;
+  const numero = registro.numero_caso || registro.casoRaiz || '';
+  if (!window.confirm(`Mudar o status do Caso ${numero} de "${anterior}" para "${novoStatus}"?`)) return;
+  const casoAtual = casoSelecionado;
+  try {
+    preencherFormularioEditarCaso(form, registro);
+    form.status_caso.value = novoStatus;
+    await enviarEdicaoCaso(form);
+    form.reset();
+    await carregarCasosParaSelectEtapa();
+    await recarregarFluxograma(casoAtual || numero);
+    if (typeof reRenderPainelAtivo === 'function') reRenderPainelAtivo();
+    mostrarMensagemFluxograma('sucesso', `Caso ${numero} agora está ${novoStatus}.`);
+  } catch (erro) {
+    console.error('Erro ao alterar o status do caso:', erro);
+    form.reset();
+    mostrarMensagemFluxograma('erro', erro.message || 'Erro ao alterar o status do caso.');
   }
 }
 
@@ -2152,23 +2359,38 @@ function conectarControlesFluxograma() {
   document.querySelectorAll('[data-close-modal="editar-caso"]').forEach((btn) => btn.addEventListener('click', fecharModalEditarCaso));
   document.querySelectorAll('[data-close-modal="editar-etapa"]').forEach((btn) => btn.addEventListener('click', fecharModalEditarEtapa));
   if (typeof ligarModalSancoesCaso === 'function') ligarModalSancoesCaso();
-  document.querySelectorAll('.edit-step').forEach((btn) => btn.addEventListener('click', () => abrirModalEditarEtapa(btn.dataset.etapaId)));
-  document.querySelectorAll('.excluir-step').forEach((btn) => btn.addEventListener('click', () => excluirEtapa(btn.dataset.etapaId)));
+  // Menu "…" da etapa, do caso e da tarefa.
+  document.querySelectorAll('#fluxograma [data-acao-etapa]').forEach((btn) => btn.addEventListener('click', () => {
+    if (btn.dataset.acaoEtapa === 'editar') abrirModalEditarEtapa(btn.dataset.etapaId);
+    else if (btn.dataset.acaoEtapa === 'excluir') excluirEtapa(btn.dataset.etapaId);
+  }));
+  document.querySelectorAll('#fluxograma [data-status-novo]').forEach((btn) => btn.addEventListener('click', () => {
+    if (btn.dataset.statusNovo === btn.dataset.statusAnterior) return;
+    alterarStatusEtapa(btn.dataset.etapaId, btn.dataset.statusNovo, btn.dataset.statusAnterior);
+  }));
+  document.querySelectorAll('#fluxograma [data-status-caso]').forEach((btn) => btn.addEventListener('click', () => alterarStatusCaso(btn.dataset.statusCaso)));
+  document.querySelectorAll('#fluxograma [data-acao-tarefa]').forEach((btn) => btn.addEventListener('click', () => {
+    const id = Number(btn.dataset.tarefaId);
+    if (btn.dataset.acaoTarefa === 'editar' && typeof abrirModalEditarTarefa === 'function') abrirModalEditarTarefa(id);
+    else if (btn.dataset.acaoTarefa === 'finalizar' && typeof abrirModalConclusaoTarefa === 'function') abrirModalConclusaoTarefa(id);
+    else if (btn.dataset.acaoTarefa === 'excluir' && typeof excluirTarefaDrawer === 'function') excluirTarefaDrawer(id);
+  }));
+  // Etapa finalizada: a seta abre e recolhe os detalhes.
+  document.querySelectorAll('#fluxograma [data-etapa-expandir]').forEach((btn) => btn.addEventListener('click', () => {
+    const id = String(btn.dataset.etapaExpandir);
+    if (fluxEtapasExpandidas.has(id)) fluxEtapasExpandidas.delete(id); else fluxEtapasExpandidas.add(id);
+    renderizarFluxograma();
+    document.querySelector(`#fluxograma [data-etapa-expandir="${id}"]`)?.focus();
+  }));
+  document.querySelector('#flux-futuras')?.addEventListener('click', () => {
+    fluxMostrarFuturas = !fluxMostrarFuturas;
+    renderizarFluxograma();
+    document.querySelector('#flux-futuras')?.focus();
+  });
+  document.querySelector('#fluxograma .caso-mais')?.addEventListener('toggle', (event) => { fluxMaisDadosAberto = event.currentTarget.open; });
 
   document.querySelectorAll('.abrir-tarefas').forEach((btn) => btn.addEventListener('click', () => {
     if (typeof abrirDrawerEtapa === 'function') abrirDrawerEtapa(btn.dataset.etapaId);
-  }));
-
-  // Ações do histórico: etapa (Finalizar) e tarefa (Editar/Finalizar/Excluir).
-  document.querySelectorAll('.finalizar-step').forEach((btn) => btn.addEventListener('click', () => finalizarEtapa(btn.dataset.etapaId)));
-  document.querySelectorAll('.edit-tarefa-hist').forEach((btn) => btn.addEventListener('click', () => {
-    if (typeof abrirModalEditarTarefa === 'function') abrirModalEditarTarefa(Number(btn.dataset.tarefaId));
-  }));
-  document.querySelectorAll('.finalizar-tarefa-hist').forEach((btn) => btn.addEventListener('click', () => {
-    if (typeof abrirModalConclusaoTarefa === 'function') abrirModalConclusaoTarefa(Number(btn.dataset.tarefaId));
-  }));
-  document.querySelectorAll('.excluir-tarefa-hist').forEach((btn) => btn.addEventListener('click', () => {
-    if (typeof excluirTarefaDrawer === 'function') excluirTarefaDrawer(Number(btn.dataset.tarefaId));
   }));
 
 
@@ -2176,7 +2398,7 @@ function conectarControlesFluxograma() {
   // lateral da etapa em que ela está (com a tarefa listada lá dentro).
   document.querySelectorAll('.hist-row.hist-clickable').forEach((linha) => {
     linha.addEventListener('click', (event) => {
-      if (event.target.closest('button, a, select, .pill-select')) return;
+      if (event.target.closest('button, a, select, .pill-select, .acoes-menu')) return;
       if (linha.dataset.drawerEtapaId && typeof abrirDrawerEtapa === 'function') abrirDrawerEtapa(linha.dataset.drawerEtapaId);
       else if (linha.dataset.etapaId) abrirModalEditarEtapa(linha.dataset.etapaId);
     });
@@ -2184,7 +2406,7 @@ function conectarControlesFluxograma() {
 
   document.querySelectorAll('.step-clickable').forEach((card) => {
     card.addEventListener('click', (event) => {
-      if (event.target.closest('button, a, select, .pill-select')) return;
+      if (event.target.closest('button, a, select, .pill-select, .acoes-menu')) return;
       abrirDrawerEtapa(card.dataset.etapaId);
     });
     card.addEventListener('keydown', (event) => {
@@ -2203,6 +2425,54 @@ function conectarControlesFluxograma() {
     termoBusca = '';
     renderizarFluxograma();
   });
+}
+
+// ---------- menu "…": abrir, posicionar e fechar ----------
+// A lista fica presa à janela (position: fixed), para não ser cortada pela
+// área de rolagem do fluxo nem da tabela do histórico. Abre para baixo, ou
+// para cima quando não cabe.
+function acoesFecharMenus(exceto) {
+  document.querySelectorAll('.acoes-menu[open]').forEach((menu) => { if (menu !== exceto) menu.open = false; });
+}
+function acoesPosicionar(menu) {
+  const botao = menu.querySelector('summary');
+  const lista = menu.querySelector('.acoes-lista');
+  if (!botao || !lista) return;
+  const r = botao.getBoundingClientRect();
+  const largura = lista.offsetWidth;
+  const altura = lista.offsetHeight;
+  const esquerda = Math.max(8, Math.min(r.right - largura, window.innerWidth - largura - 8));
+  const cabeAbaixo = r.bottom + 6 + altura <= window.innerHeight - 8;
+  lista.style.left = `${esquerda}px`;
+  lista.style.top = `${cabeAbaixo ? r.bottom + 6 : Math.max(8, r.top - altura - 6)}px`;
+}
+if (typeof document !== 'undefined' && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  // "toggle" não sobe pela árvore: o ouvinte vai na captura.
+  document.addEventListener('toggle', (event) => {
+    const menu = event.target;
+    if (!menu || !menu.classList || !menu.classList.contains('acoes-menu') || !menu.open) return;
+    acoesFecharMenus(menu);
+    acoesPosicionar(menu);
+  }, true);
+  document.addEventListener('click', (event) => {
+    const dentro = event.target.closest && event.target.closest('.acoes-menu');
+    // Clique fora fecha; clique num item fecha depois de a ação rodar.
+    if (!dentro) acoesFecharMenus();
+    else if (event.target.closest('.acoes-item')) acoesFecharMenus();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const aberto = document.querySelector('.acoes-menu[open]');
+    if (!aberto) return;
+    aberto.open = false;
+    aberto.querySelector('summary')?.focus();
+  });
+  // Rolar a página fecha o menu (a lista não acompanha o botão); rolar a própria lista, não.
+  window.addEventListener('scroll', (event) => {
+    if (event.target && event.target.closest && event.target.closest('.acoes-lista')) return;
+    acoesFecharMenus();
+  }, true);
+  window.addEventListener('resize', () => acoesFecharMenus());
 }
 
 // Tecla ESC fecha a janela (modal) do Fluxograma que estiver aberta.

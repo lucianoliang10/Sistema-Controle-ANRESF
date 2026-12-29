@@ -343,3 +343,80 @@
 #fluxograma .sc-falta.erro{border-color:var(--red-bd);background:var(--red-bg)}
 #fluxograma .sc-falta b{font-size:14px}
 #fluxograma .sc-falta pre{margin:0;width:100%;padding:10px 12px;border-radius:10px;background:#1C1A16;color:#F5F3EE;font:12px/1.5 "Geist Mono",ui-monospace,monospace;white-space:pre-wrap;user-select:all}
+
+/* ---------- Página do caso: topo, etapas em uma linha e menu de ações ---------- */
+#fluxograma .caso-topo-grade{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr));gap:10px;align-items:stretch}
+#fluxograma .caso-resumo{border:1px solid var(--border);border-radius:16px;padding:13px;background:#FFFEFC;display:flex;flex-direction:column;gap:7px;min-width:0}
+#fluxograma .caso-rotulo{text-transform:uppercase;letter-spacing:.07em;color:var(--dim);font-size:10px;font-weight:900}
+#fluxograma .caso-resumo-texto{margin:0;color:var(--text);font-size:13px;line-height:1.45;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;white-space:pre-line}
+#fluxograma .caso-resumo-texto.vazio{color:var(--dim)}
+#fluxograma .caso-link{align-self:flex-start;margin-top:auto;padding:0;border:0;background:none;color:var(--gold);font:inherit;font-size:12px;font-weight:800;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+#fluxograma .caso-link:hover{color:var(--text)}
+#fluxograma .caso-link:focus-visible{outline:3px solid #C8A850;outline-offset:2px;border-radius:4px}
+#fluxograma .caso-destaque{display:flex;flex-direction:column;gap:0;min-width:0}
+#fluxograma .caso-destaque strong{font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+#fluxograma .caso-destaque.vencido{border-color:var(--red-bd);background:var(--red-bg)}
+#fluxograma .caso-destaque.vencido strong{color:var(--red)}
+#fluxograma .caso-destaque .caso-link{margin-top:auto;padding-top:8px}
+#fluxograma .meta-item .meta-sub{display:block;margin-top:5px;color:var(--dim);font-size:12px}
+#fluxograma .caso-mais{border-top:1px solid var(--border);padding:0 20px}
+#fluxograma .caso-mais>summary{list-style:none;cursor:pointer;padding:12px 0;color:var(--dim);font-size:12px;font-weight:800;display:flex;align-items:center;gap:6px;width:max-content}
+#fluxograma .caso-mais>summary::-webkit-details-marker{display:none}
+#fluxograma .caso-mais>summary::before{content:"▸";font-size:11px}
+#fluxograma .caso-mais[open]>summary::before{content:"▾"}
+#fluxograma .caso-mais>summary:hover{color:var(--text)}
+#fluxograma .caso-mais>summary:focus-visible{outline:3px solid #C8A850;outline-offset:2px;border-radius:4px}
+#fluxograma .caso-mais .meta{grid-template-columns:repeat(3,minmax(160px,1fr));padding-bottom:16px}
+#fluxograma .caso-topo .caso-observacao{border-top:1px solid var(--border)}
+
+#fluxograma .flux-head-acoes{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+#fluxograma .flux-futuras{padding:7px 12px;font-size:12px}
+
+#fluxograma .flow-cell{align-items:flex-start}
+#fluxograma .flow-cell.flow-pilha{flex-direction:column;align-items:stretch;gap:6px}
+#fluxograma .flow-grid .arrow{align-self:start;height:48px}
+#fluxograma .arrow.arrow-baixo{height:auto;align-self:center}
+#fluxograma .step.step-compacta{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;width:100%;min-height:48px;padding:9px 10px 9px 12px;border-radius:14px;box-shadow:0 4px 12px rgba(28,26,22,.05)}
+#fluxograma .step.step-compacta .step-title-text{flex:1 1 0;min-width:60px;font-size:13px;font-weight:700;color:var(--text)}
+#fluxograma .step-data{flex:0 0 auto;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+#fluxograma .step-anexo{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;text-decoration:none;font-size:13px}
+#fluxograma .step-anexo:hover{background:rgba(28,26,22,.07)}
+#fluxograma .step-expandir{flex:0 0 auto;width:26px;height:26px;border:1px solid transparent;border-radius:8px;background:none;color:var(--dim);font-size:12px;line-height:1;cursor:pointer;padding:0}
+#fluxograma .step-expandir:hover{background:rgba(28,26,22,.07);color:var(--text)}
+#fluxograma .step-expandir:focus-visible,#fluxograma .step-anexo:focus-visible{outline:3px solid #C8A850;outline-offset:1px}
+/* Com o menu aberto o cartão não se desloca: o deslocamento prenderia a lista ao cartão. */
+#fluxograma .step.step-clickable:has(.acoes-menu[open]){transform:none;transition:none}
+#fluxograma .step.step-compacta .acoes-menu{margin-left:2px}
+#fluxograma .step-marcas{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:6px}
+#fluxograma .step-marca{font-size:10px;font-weight:800;color:var(--dim);border:1px solid var(--border2);background:#fff;border-radius:999px;padding:2px 7px;white-space:nowrap}
+#fluxograma .step-marca.tarefa{color:var(--orange);border-color:var(--orange-bd);background:var(--orange-bg)}
+#fluxograma .step-marca.ramo{color:var(--purple);border-color:var(--purple-bd);background:var(--purple-bg)}
+
+.acoes-menu{position:relative;display:inline-block;flex:0 0 auto}
+.acoes-menu>summary{list-style:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:26px;border:1px solid var(--border2,#D5CFC6);border-radius:8px;background:#fff;color:var(--text,#1C1A16);font-size:17px;line-height:1;cursor:pointer;user-select:none}
+.acoes-menu>summary::-webkit-details-marker{display:none}
+.acoes-menu>summary:hover,.acoes-menu[open]>summary{border-color:var(--gold,#9A7A14);box-shadow:0 6px 14px rgba(154,122,20,.16)}
+.acoes-menu>summary:focus-visible{outline:3px solid #C8A850;outline-offset:2px}
+#fluxograma .hero .acoes-menu>summary{width:42px;height:40px;border-radius:12px;font-size:20px}
+.acoes-lista{position:fixed;z-index:60;min-width:210px;max-width:280px;max-height:min(420px,calc(100vh - 16px));overflow:auto;display:flex;flex-direction:column;gap:1px;padding:6px;border:1px solid var(--border,#E2DDD6);border-radius:14px;background:#fff;box-shadow:0 18px 40px rgba(28,26,22,.18)}
+.acoes-lista>*{flex:0 0 auto}
+.acoes-item{display:flex;align-items:center;gap:6px;width:100%;padding:8px 10px 8px 28px;border:0;border-radius:9px;background:none;color:var(--text,#1C1A16);font:inherit;font-size:13px;font-weight:600;text-align:left;white-space:nowrap;cursor:pointer;position:relative}
+.acoes-item:hover:not(:disabled),.acoes-item:focus-visible{background:var(--gold-bg,#F7F1DC);outline:none}
+.acoes-item:disabled{color:var(--dim,#7A7268);opacity:.55;cursor:not-allowed}
+.acoes-item.perigo{color:var(--red,#9C2B22)}
+.acoes-item.perigo:hover:not(:disabled),.acoes-item.perigo:focus-visible{background:var(--red-bg,#FBEDEB)}
+.acoes-item.marcado{font-weight:800}
+.acoes-marca{position:absolute;left:10px;color:var(--gold,#9A7A14);font-size:12px}
+.acoes-titulo{padding:8px 10px 3px;color:var(--dim,#7A7268);font-size:10px;font-weight:900;letter-spacing:.07em;text-transform:uppercase}
+.acoes-sep{height:1px;margin:4px 6px;background:var(--border,#E2DDD6)}
+
+@media (max-width:1100px){
+  #fluxograma .caso-topo-grade{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #fluxograma .caso-resumo{grid-column:1 / -1}
+}
+@media (max-width:700px){
+  #fluxograma .caso-topo-grade,#fluxograma .caso-mais .meta{grid-template-columns:1fr}
+}
+@media print{
+  .acoes-menu,#fluxograma .step-expandir,#fluxograma .flux-futuras,#fluxograma .caso-link{display:none!important}
+}
